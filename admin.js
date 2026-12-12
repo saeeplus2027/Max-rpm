@@ -1,2 +1,2 @@
 // Entry point for the dedicated Max RPM administration dashboard.
-import './app.js';
+import './app.js?v=50';
