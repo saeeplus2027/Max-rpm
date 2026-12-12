@@ -1,7 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getStorage, ref, refFromURL, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const configured = firebaseConfig.apiKey !== 'YOUR_API_KEY' && firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
@@ -228,7 +228,7 @@ async function upload(file, path) {
 }
 async function removeStoredImage(url) {
   if (!url || !storage) return;
-  try { await deleteObject(refFromURL(storage, url)); }
+  try { await deleteObject(ref(storage, url)); }
   catch (error) { console.warn('Storage image cleanup skipped:', error); }
 }
 function requireAdmin() {
@@ -455,7 +455,15 @@ function activateAdminTab(tabId) {
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
 
 function loadSettings() {
+  let receivedFirstSnapshot = false;
+  const timeout = setTimeout(() => {
+    if (!receivedFirstSnapshot && $('hoursList')) {
+      $('hoursList').innerHTML = '<div class="loading-card">تأخر تحميل أوقات الدوام. تحقق من اتصال الإنترنت ثم أعد تحميل الصفحة.</div>';
+    }
+  }, 12000);
   return onSnapshot(doc(db,'settings','public'), snapshot => {
+    receivedFirstSnapshot = true;
+    clearTimeout(timeout);
     settings = {...defaults, ...(snapshot.exists() ? snapshot.data() : {})};
     renderHours();
     setContactLinks();
@@ -464,44 +472,53 @@ function loadSettings() {
     if ($('instagramInput')) $('instagramInput').value = settings.instagram || '';
     if ($('facebookInput')) $('facebookInput').value = settings.facebook || '';
     if ($('mapsInput')) $('mapsInput').value = settings.maps || '';
-  }, error => console.error('Settings listener:', error));
+  }, error => {
+    receivedFirstSnapshot = true;
+    clearTimeout(timeout);
+    console.error('Settings listener:', error);
+    if ($('hoursList')) $('hoursList').innerHTML = `<div class="loading-card">تعذر تحميل أوقات الدوام: ${esc(error.code || error.message || 'خطأ غير معروف')}. تحقق من صلاحيات Firestore واتصال Firebase.</div>`;
+    if ($('hoursText') && isAdmin) toast('تعذر تحميل إعدادات الدوام. تحقق من قواعد Firestore.');
+  });
 }
 function loadCars() {
-  const grid = $('carsGrid');
-  if (grid) grid.innerHTML = '<div class="loading-card">يتم تحميل السيارات...</div>';
-
-  // لا نستخدم orderBy هنا: Firestore لا يعيد المستندات التي لا تحتوي
-  // على createdAt عند استخدام orderBy، وهذا كان يخفي سيارات موجودة مسبقاً.
-  return onSnapshot(collection(db, 'cars'), async snapshot => {
-    try {
-      const cars = await Promise.all(snapshot.docs.map(async d => {
-        const data = { id: d.id, ...d.data() };
-        try {
-          const productSnap = await getDocs(collection(db, 'cars', d.id, 'products'));
-          data.products = productSnap.docs.map(p => ({ id: p.id, ...p.data() }));
-        } catch (productError) {
-          console.warn('تعذر تحميل منتجات السيارة:', d.id, productError);
-          data.products = [];
-        }
-        return data;
-      }));
-
-      // ترتيب السيارات محلياً، مع وضع السجلات القديمة التي لا تملك createdAt في النهاية.
-      cars.sort((a, b) => {
-        const toMillis = value => value?.toMillis?.() ?? (value ? new Date(value).getTime() : 0);
-        return toMillis(b.createdAt) - toMillis(a.createdAt);
-      });
-
-      carsCache = cars;
-      renderCars(); // يعرض رسالة "لا توجد سيارات" إذا كانت المجموعة فارغة.
-      if (isAdmin) renderAdminCars();
-    } catch (error) {
-      console.error('Cars rendering error:', error);
-      if (grid) grid.innerHTML = '<div class="empty-state">تعذر عرض السيارات. حدّث الصفحة وحاول مرة أخرى.</div>';
+  let receivedFirstSnapshot = false;
+  const timeout = setTimeout(() => {
+    if (!receivedFirstSnapshot && $('carsGrid')) {
+      $('carsGrid').innerHTML = '<div class="loading-card">تأخر تحميل السيارات. تحقق من اتصال الإنترنت ثم أعد المحاولة.</div>';
     }
+    if (!receivedFirstSnapshot && $('adminCarsList')) {
+      $('adminCarsList').innerHTML = '<div class="admin-empty">تأخر تحميل السيارات. أعد تحميل الصفحة.</div>';
+    }
+  }, 12000);
+  // Do not orderBy(createdAt): older car documents may not contain this field.
+  return onSnapshot(collection(db,'cars'), async snapshot => {
+    receivedFirstSnapshot = true;
+    clearTimeout(timeout);
+    const docs = [...snapshot.docs].sort((a,b) => {
+      const av = a.data()?.createdAt?.toMillis?.() || 0;
+      const bv = b.data()?.createdAt?.toMillis?.() || 0;
+      return bv - av;
+    });
+    carsCache = await Promise.all(docs.map(async d => {
+      const data = {id:d.id, ...d.data()};
+      try {
+        const productSnap = await getDocs(collection(db,'cars',d.id,'products'));
+        data.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
+      } catch (e) {
+        console.warn('Products could not be loaded for car:', d.id, e);
+        data.products = [];
+      }
+      return data;
+    }));
+    renderCars();
+    if (isAdmin) renderAdminCars();
   }, error => {
-    console.error('Cars listener error:', error);
-    if (grid) grid.innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من اتصال Firebase وقواعد قراءة مجموعة cars.</div>';
+    receivedFirstSnapshot = true;
+    clearTimeout(timeout);
+    console.error('Cars listener:', error);
+    const message = `تعذر تحميل السيارات (${esc(error.code || 'Firebase error')}). تحقق من قواعد Firestore واتصال Firebase.`;
+    if ($('carsGrid')) $('carsGrid').innerHTML = `<div class="empty-state">${message}</div>`;
+    if ($('adminCarsList')) $('adminCarsList').innerHTML = `<div class="admin-empty">${message}</div>`;
   });
 }
 
@@ -525,9 +542,13 @@ if (configured) {
       } catch (e) { console.error('Admin check failed:', e); }
     }
     if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);
-    if ($('logoutBtn')) $('logoutBtn').classList.toggle('hidden', !user);
+    const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
+    if ($('logoutBtn')) {
+      $('logoutBtn').classList.toggle('hidden', !user);
+      $('logoutBtn').textContent = user ? `تسجيل الخروج (${display})` : 'تسجيل الخروج';
+      $('logoutBtn').setAttribute('aria-label', user ? `تسجيل الخروج من حساب ${display}` : 'تسجيل الخروج');
+    }
     if ($('userGreeting')) {
-      const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
       $('userGreeting').textContent = user ? `مرحباً، ${display}` : '';
       $('userGreeting').classList.toggle('hidden', !user);
     }
