@@ -307,23 +307,44 @@ function storageErrorMessage(e) {
   if (code === 'storage/unauthenticated') return 'انتهت جلسة الأدمن. سجّل الدخول من جديد.';
   return e?.message || code || 'خطأ غير معروف';
 }
-async function upload(file, path) {
+// Images are resized/compressed in the browser and stored inside the Firestore document
+// itself (data URL). This does not depend on Firebase Storage at all.
+const MAX_DATA_URL_CHARS = 780000; // keeps each Firestore document safely under its 1 MiB limit
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تعذر قراءة الصورة. استخدم صيغة JPG أو PNG أو WebP.')); };
+    img.src = url;
+  });
+}
+async function upload(file) {
   if (!file) return '';
   if (!file.type.startsWith('image/')) throw new Error('الملف المحدد ليس صورة.');
   if (file.size > MAX_IMAGE_SIZE) throw new Error('حجم الصورة يجب ألا يتجاوز 8MB.');
-  const storageRef = ref(storage, path);
-  let timer;
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('UPLOAD_TIMEOUT')), 60000); });
-  try {
-    await Promise.race([uploadBytes(storageRef, file, {contentType:file.type}), timeout]);
-    return await getDownloadURL(storageRef);
-  } finally { clearTimeout(timer); }
+  const img = await loadImageElement(file);
+  let maxSide = 1600, quality = 0.88, dataUrl = '';
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrl.length <= MAX_DATA_URL_CHARS) return dataUrl;
+    if (quality > 0.6) quality -= 0.1; else { maxSide = Math.round(maxSide * 0.8); }
+  }
+  throw new Error('تعذر تصغير الصورة بما يكفي. جرّب صورة أصغر.');
 }
 function safeFileName(name = 'image') {
   return String(name).replace(/[^A-Za-z0-9._-]/g, '_').slice(-60) || 'image';
 }
 async function removeStoredImage(url) {
-  if (!url || !storage) return;
+  if (!url || !storage || String(url).startsWith('data:')) return;
   try { await deleteObject(ref(storage, url)); }
   catch (error) { console.warn('Storage image cleanup skipped:', error); }
 }
@@ -507,7 +528,7 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
         if (imageFile) {
           try {
             const url = await upload(imageFile, `cars/${carId}/products/${crypto.randomUUID()}-${safeFileName(imageFile.name)}`);
-            await updateDoc(doc(db, 'cars', carId, 'products', productId), {image:url, images:[url]});
+            await updateDoc(doc(db, 'cars', carId, 'products', productId), {image:url, images:[]});
             card.dataset.existingImage = url;
             card.querySelector('.pe-image').value = '';
             if (oldProductImage) await removeStoredImage(oldProductImage);
