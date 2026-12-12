@@ -21,3 +21,9 @@
 .admin-page main, .admin-page footer { display:none !important; }
 .admin-page .topbar nav { display:none; }
 .admin-page .brand img { width:48px;height:48px; }
+
+/* Account name and admin navigation */
+.user-greeting{font-size:12px;font-weight:800;color:var(--navy);white-space:nowrap;padding:0 8px}
+.admin-page .modal#adminModal{align-items:flex-start;padding-top:105px}
+.admin-page .modal#adminModal .modal-card{max-height:calc(100vh - 125px)}
+@media(max-width:520px){.user-greeting{font-size:10px;max-width:95px;overflow:hidden;text-overflow:ellipsis}.admin-page .modal#adminModal{padding:90px 8px 12px}}
