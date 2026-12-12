@@ -8,3 +8,10 @@
 .auth-actions .btn-outline{border:1px solid #d9e1eb;color:#142b45;background:#fff}
 .auth-link{border:0;background:transparent;color:#1769a8;font-family:inherit;font-weight:800;padding:8px;cursor:pointer}
 .auth-link:hover{text-decoration:underline}
+
+
+/* Separate cars page: keep the shared header, footer and dialogs, show only the collection. */
+.cars-page main > .hero,
+.cars-page main > .hours-section,
+.cars-page main > .contact-section { display: none !important; }
+.cars-page main > .cars-section { display: block !important; min-height: calc(100vh - 172px); }
