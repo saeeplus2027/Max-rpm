@@ -3,6 +3,7 @@
 let initializeApp, getAuth, initializeAuth, indexedDBLocalPersistence, onAuthStateChanged, createUserWithEmailAndPassword,
     signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup,
     signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut,
+    browserPopupRedirectResolver, browserLocalPersistence,
     getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc,
     deleteDoc, onSnapshot, serverTimestamp, getStorage, ref, uploadBytes,
     getDownloadURL, deleteObject;
@@ -21,13 +22,13 @@ settings = {...defaults};
 const isAdminRoute = document.body.classList.contains('admin-page') || /(?:^|\/)admin\.html$/i.test(location.pathname);
 if (isAdminRoute && $('adminShell')) $('adminShell').classList.add('admin-locked');
 
-function toast(message) {
+function toast(message, ms = 3500) {
   const el = $('toast');
   if (!el) return;
   el.textContent = message;
   el.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.remove('show'), 3500);
+  toast.timer = setTimeout(() => el.classList.remove('show'), ms);
 }
 function show(id) { $(id)?.classList.remove('hidden'); }
 function hide(id) { $(id)?.classList.add('hidden'); }
@@ -298,13 +299,28 @@ async function renderAdminCars() {
   }
 }
 
+function storageErrorMessage(e) {
+  const code = e?.code || '';
+  if (code === 'storage/unauthorized') return 'قواعد Storage رفضت الرفع. انشر storage.rules وتأكد أن حساب الأدمن له مستند في admins.';
+  if (code === 'storage/retry-limit-exceeded' || e?.message === 'UPLOAD_TIMEOUT') return 'انتهت مهلة الرفع. تأكد أن Firebase Storage مفعّل (قد يتطلب خطة Blaze) وأن الإنترنت يعمل.';
+  if (code === 'storage/bucket-not-found' || code === 'storage/project-not-found') return 'خدمة Storage غير مفعّلة أو اسم الـ bucket غير صحيح.';
+  if (code === 'storage/unauthenticated') return 'انتهت جلسة الأدمن. سجّل الدخول من جديد.';
+  return e?.message || code || 'خطأ غير معروف';
+}
 async function upload(file, path) {
   if (!file) return '';
   if (!file.type.startsWith('image/')) throw new Error('الملف المحدد ليس صورة.');
   if (file.size > MAX_IMAGE_SIZE) throw new Error('حجم الصورة يجب ألا يتجاوز 8MB.');
   const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file);
-  return getDownloadURL(storageRef);
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('UPLOAD_TIMEOUT')), 60000); });
+  try {
+    await Promise.race([uploadBytes(storageRef, file, {contentType:file.type}), timeout]);
+    return await getDownloadURL(storageRef);
+  } finally { clearTimeout(timer); }
+}
+function safeFileName(name = 'image') {
+  return String(name).replace(/[^A-Za-z0-9._-]/g, '_').slice(-60) || 'image';
 }
 async function removeStoredImage(url) {
   if (!url || !storage) return;
@@ -430,71 +446,98 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
   const saveButton = $('saveCarBtn');
   saveButton.disabled = true;
   saveButton.textContent = 'جارٍ الحفظ والرفع...';
+  const problems = [];
   try {
+    // 1) Save all TEXT first so it is never lost if an image upload fails.
     let carId = $('carId').value;
+    const coverFile = $('carImage').files?.[0];
+    const removeCover = $('carImage')?.dataset.removeImage === 'true';
+    const oldCarImage = carId ? (carsCache.find(c => c.id === carId)?.image || '') : '';
     const carData = {
       name:$('carName').value.trim(),
       description:$('carDescription').value.trim(),
       updatedAt:serverTimestamp()
     };
-    const coverFile = $('carImage').files?.[0];
-    const oldCarImage = carId ? (carsCache.find(c => c.id === carId)?.image || '') : '';
-    if (coverFile) carData.image = await upload(coverFile, `cars/${carId || crypto.randomUUID()}/cover-${Date.now()}`);
-    else if ($('carImage')?.dataset.removeImage === 'true') carData.image = '';
-    let carRef;
+    if (removeCover && !coverFile) carData.image = '';
     if (carId) {
-      carRef = doc(db, 'cars', carId);
-      await updateDoc(carRef, carData);
-      if (oldCarImage && (coverFile || $('carImage')?.dataset.removeImage === 'true')) await removeStoredImage(oldCarImage);
+      await updateDoc(doc(db, 'cars', carId), carData);
     } else {
       carData.createdAt = serverTimestamp();
-      carRef = await addDoc(collection(db, 'cars'), carData);
+      if (!carData.image) carData.image = '';
+      const carRef = await addDoc(collection(db, 'cars'), carData);
       carId = carRef.id;
+      $('carId').value = carId; // a retry after a failed image will update, not duplicate
     }
 
-    const retainedIds = [];
+    // 2) Cover image
+    if (coverFile) {
+      try {
+        const url = await upload(coverFile, `cars/${carId}/cover-${Date.now()}-${safeFileName(coverFile.name)}`);
+        await updateDoc(doc(db, 'cars', carId), {image:url});
+        if (oldCarImage) await removeStoredImage(oldCarImage);
+        $('carImage').value = '';
+      } catch (e) { console.error('Cover upload:', e); problems.push('صورة السيارة: ' + storageErrorMessage(e)); }
+    } else if (removeCover && oldCarImage) await removeStoredImage(oldCarImage);
+
+    // 3) Products: text first, then image, one by one (a failure in one does not stop the others)
+    const retainedIds = new Set(cards.map(c => c.dataset.productId).filter(Boolean));
     for (let index = 0; index < cards.length; index++) {
       const card = cards[index];
-      const productId = card.dataset.productId;
-      const productData = {
-        name:card.querySelector('.pe-name').value.trim(),
-        description:card.querySelector('.pe-description').value.trim(),
-        imageTitle:card.querySelector('.pe-image-title').value.trim(),
-        updatedAt:serverTimestamp()
-      };
-      const imageFile = card.querySelector('.pe-image').files?.[0];
-      const oldProductImage = card.dataset.existingImage || '';
-      if (imageFile) productData.image = await upload(imageFile, `cars/${carId}/products/${crypto.randomUUID()}-${imageFile.name}`);
-      else if (card.dataset.removeImage === 'true') productData.image = '';
-      else if (card.dataset.existingImage) productData.image = card.dataset.existingImage;
-      productData.images = productData.image ? [productData.image] : [];
-
-      if (productId) {
-        await updateDoc(doc(db, 'cars', carId, 'products', productId), productData);
-        if (oldProductImage && (imageFile || card.dataset.removeImage === 'true')) await removeStoredImage(oldProductImage);
-        retainedIds.push(productId);
-      } else {
-        const newProduct = await addDoc(collection(db, 'cars', carId, 'products'), {...productData, createdAt:serverTimestamp()});
-        retainedIds.push(newProduct.id);
-      }
+      const name = card.querySelector('.pe-name').value.trim();
+      try {
+        const productData = {
+          name,
+          description:card.querySelector('.pe-description').value.trim(),
+          imageTitle:card.querySelector('.pe-image-title').value.trim(),
+          updatedAt:serverTimestamp()
+        };
+        const imageFile = card.querySelector('.pe-image').files?.[0];
+        const oldProductImage = card.dataset.existingImage || '';
+        const removeImage = card.dataset.removeImage === 'true';
+        if (removeImage && !imageFile) { productData.image = ''; productData.images = []; }
+        let productId = card.dataset.productId;
+        if (productId) {
+          await updateDoc(doc(db, 'cars', carId, 'products', productId), productData);
+        } else {
+          const created = await addDoc(collection(db, 'cars', carId, 'products'), {image:'', images:[], ...productData, createdAt:serverTimestamp()});
+          productId = created.id;
+          card.dataset.productId = productId;
+          retainedIds.add(productId);
+        }
+        if (imageFile) {
+          try {
+            const url = await upload(imageFile, `cars/${carId}/products/${crypto.randomUUID()}-${safeFileName(imageFile.name)}`);
+            await updateDoc(doc(db, 'cars', carId, 'products', productId), {image:url, images:[url]});
+            card.dataset.existingImage = url;
+            card.querySelector('.pe-image').value = '';
+            if (oldProductImage) await removeStoredImage(oldProductImage);
+          } catch (e) { console.error('Product image upload:', e); problems.push(`صورة «${name}»: ` + storageErrorMessage(e)); }
+        } else if (removeImage && oldProductImage) await removeStoredImage(oldProductImage);
+      } catch (e) { console.error('Product save:', e); problems.push(`المنتج «${name}»: ` + (e.code || e.message)); }
     }
 
-    const existingSnap = await getDocs(collection(db, 'cars', carId, 'products'));
-    const removed = existingSnap.docs.filter(d => !retainedIds.includes(d.id));
-    await Promise.all(removed.map(async productDoc => {
-      await removeStoredImage(productDoc.data()?.image || '');
-      await deleteDoc(productDoc.ref);
-    }));
+    // 4) Remove products that the admin deleted from the editor
+    try {
+      const existingSnap = await getDocs(collection(db, 'cars', carId, 'products'));
+      const removed = existingSnap.docs.filter(d => !retainedIds.has(d.id));
+      await Promise.all(removed.map(async productDoc => {
+        await removeStoredImage(productDoc.data()?.image || '');
+        await deleteDoc(productDoc.ref);
+      }));
+    } catch (e) { console.warn('Cleanup of removed products skipped:', e); }
 
-    resetCarEditor();
-    toast('تم حفظ السيارة والمنتجات بنجاح.');
+    if (problems.length) {
+      toast('تم حفظ النصوص، لكن حدثت مشكلة:\n' + problems.join('\n'), 12000);
+    } else {
+      resetCarEditor();
+      toast('تم حفظ السيارة والمنتجات بنجاح.');
+    }
   } catch (error) {
     console.error(error);
-    toast('تعذر الحفظ: ' + error.message);
+    toast('تعذر الحفظ: ' + (error.code === 'permission-denied' ? 'قواعد Firestore ترفض الكتابة. تأكد أن حساب الأدمن له مستند في admins ثم انشر firestore.rules.' : (error.message || error.code)), 10000);
   } finally {
     saveButton.disabled = false;
-    if ($('carId').value) saveButton.textContent = 'حفظ التعديلات';
-    else saveButton.textContent = 'حفظ السيارة والمنتجات';
+    saveButton.textContent = $('carId').value ? 'حفظ التعديلات' : 'حفظ السيارة والمنتجات';
   }
 };
 
@@ -615,7 +658,7 @@ async function startFirebase() {
       import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js')
     ]);
     ({initializeApp} = appMod);
-    ({getAuth,initializeAuth,indexedDBLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut} = authMod);
+    ({getAuth,initializeAuth,indexedDBLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut,browserPopupRedirectResolver,browserLocalPersistence} = authMod);
     ({getFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} = firestoreMod);
     ({getStorage,ref,uploadBytes,getDownloadURL,deleteObject} = storageMod);
     // Keep customer and administrator authentication sessions completely separate.
@@ -625,20 +668,27 @@ async function startFirebase() {
     const app = isAdminRoute
       ? initializeApp(firebaseConfig, 'MAXRPM_ADMIN_AUTH')
       : initializeApp(firebaseConfig);
-    // Separate Firebase app + separate Auth persistence namespace for admin.
-    // The public site always uses the default Firebase app and its own session.
+    // Admin: its own Firebase app => its own stored session (key includes the app name).
+    // Public site: the default app => a different stored session. Logging in/out on
+    // one never touches the other.
     auth = isAdminRoute
-      ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+      ? initializeAuth(app, {
+          persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+          popupRedirectResolver: browserPopupRedirectResolver
+        })
       : getAuth(app);
     db = getFirestore(app); storage = getStorage(app);
+    storage.maxUploadRetryTime = 30000;
+    storage.maxOperationRetryTime = 30000;
     getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
     loadSettings(); loadCars();
     onAuthStateChanged(auth, async user => {
       currentUser = user; isAdmin = false;
-      if (user) {
+      if (user && isAdminRoute) {
         try {
+          // Same rule as firestore.rules: an admins/{uid} document means admin.
           const adminSnap = await getDoc(doc(db,'admins',user.uid));
-          isAdmin = adminSnap.exists() && ['admin','Admin'].includes(adminSnap.data()?.role);
+          isAdmin = adminSnap.exists();
         } catch (e) { console.error('Admin check failed:', e); toast('تعذر التحقق من صلاحيات الحساب: ' + (e.code || e.message)); }
       }
       if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);

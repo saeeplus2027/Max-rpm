@@ -148,3 +148,4 @@
 .manage-list-tools>span{font-size:10px;font-weight:900;background:#eef4fa;color:#27577f;padding:7px 10px;border-radius:20px}
 .manage-list-tools .btn{font-size:11px;padding:8px 12px;white-space:nowrap}
 @media(max-width:680px){.manage-list-tools{width:100%;}.manage-list-tools .btn{flex:1}}
+.toast{white-space:pre-line}
