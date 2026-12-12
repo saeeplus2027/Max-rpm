@@ -12,7 +12,7 @@ import { firebaseConfig } from './firebase-config.js';
 const configured = firebaseConfig.apiKey !== 'YOUR_API_KEY' && firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
 const $ = id => document.getElementById(id);
 let auth, db, storage, currentUser = null, isAdmin = false, carsCache = [], settings = {};
-const MAX_PRODUCTS = 15;
+const MAX_PRODUCTS = 50;
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
 const defaults = {
   hours: ['السبت | 9:00 صباحاً - 6:00 مساءً','الأحد | 9:00 صباحاً - 6:00 مساءً','الاثنين | 9:00 صباحاً - 6:00 مساءً','الثلاثاء | 9:00 صباحاً - 6:00 مساءً','الأربعاء | 9:00 صباحاً - 6:00 مساءً','الخميس | 9:00 صباحاً - 6:00 مساءً','الجمعة | مغلق'],
@@ -165,7 +165,7 @@ function addProductEditor(product = {}) {
   const editor = $('productsEditor');
   if (!editor) return;
   if (editor.querySelectorAll('.product-editor-card').length >= MAX_PRODUCTS) {
-    toast('الحد الأعلى هو 15 منتجاً لكل سيارة.');
+    toast('الحد الأعلى هو 50 منتجاً لكل سيارة.');
     return;
   }
   editor.appendChild(productEditorCard(product));
@@ -248,7 +248,7 @@ async function renderAdminCars() {
       try {
         const productSnap = await getDocs(collection(db, 'cars', car.id, 'products'));
         car.products = productSnap.docs.map(d => ({id:d.id, ...d.data()}));
-        if (car.products.length >= MAX_PRODUCTS) { toast('وصلت هذه السيارة إلى الحد الأعلى: 15 إكسسواراً.'); return; }
+        if (car.products.length >= MAX_PRODUCTS) { toast('وصلت هذه السيارة إلى الحد الأعلى: 50 إكسسواراً.'); return; }
         resetCarEditor();
         $('carId').value = car.id;
         $('carName').value = car.name || '';
@@ -435,7 +435,7 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
   event.preventDefault();
   if (!requireAdmin()) return;
   const cards = [...document.querySelectorAll('.product-editor-card')];
-  if (cards.length > MAX_PRODUCTS) { toast('الحد الأعلى 15 منتجاً لكل سيارة.'); return; }
+  if (cards.length > MAX_PRODUCTS) { toast('الحد الأعلى 50 منتجاً لكل سيارة.'); return; }
   for (const card of cards) {
     if (!card.querySelector('.pe-name').value.trim()) {
       toast('أدخل اسم كل منتج أو احذف بطاقة المنتج الفارغة.');
