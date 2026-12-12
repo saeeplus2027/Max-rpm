@@ -137,6 +137,27 @@
   </div>
 </div>
 
+<script>
+// Keep dashboard navigation responsive even if Firebase CDN scripts are blocked.
+document.querySelectorAll('[data-admin-tab]').forEach(function(button){
+  button.addEventListener('click', function(){
+    var target = button.getAttribute('data-admin-tab');
+    document.querySelectorAll('.tab-panel').forEach(function(panel){ panel.classList.toggle('hidden', panel.id !== target); });
+    document.querySelectorAll('[data-admin-tab]').forEach(function(item){ item.classList.toggle('active', item === button); });
+    var titles = {
+      carsTab: ['السيارات والمنتجات','أضف سيارة جديدة أو عدّل المنتجات والصور.'],
+      hoursTab: ['أوقات الدوام','حدّث ساعات استقبال العملاء.'],
+      contactTab: ['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.']
+    };
+    if (titles[target]) {
+      var title = document.getElementById('adminPanelTitle');
+      var subtitle = document.getElementById('adminPanelSubtitle');
+      if (title) title.textContent = titles[target][0];
+      if (subtitle) subtitle.textContent = titles[target][1];
+    }
+  });
+});
+</script>
 <script type="module" src="admin.js"></script>
 </body>
 </html>

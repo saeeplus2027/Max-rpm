@@ -1,7 +1,11 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+// Load Firebase dynamically so a temporary CDN/network failure cannot stop
+// the admin navigation and other local UI controls from responding.
+let initializeApp, getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
+    signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup,
+    signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut,
+    getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc,
+    deleteDoc, onSnapshot, serverTimestamp, getStorage, ref, uploadBytes,
+    getDownloadURL, deleteObject;
 import { firebaseConfig } from './firebase-config.js';
 
 const configured = firebaseConfig.apiKey !== 'YOUR_API_KEY' && firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
@@ -189,9 +193,13 @@ function renderAdminCars() {
       <div class="admin-car-actions"><button type="button" data-edit="${esc(car.id)}">تعديل</button><button type="button" class="danger" data-delete="${esc(car.id)}">حذف</button></div>
     </article>`).join('') || '<div class="admin-empty">لا توجد سيارات مضافة حتى الآن.</div>';
 
-  document.querySelectorAll('[data-edit]').forEach(button => button.onclick = () => {
+  document.querySelectorAll('[data-edit]').forEach(button => button.onclick = async () => {
     const car = carsCache.find(x => x.id === button.dataset.edit);
     if (!car) return;
+    button.disabled = true;
+    try {
+    const productSnap = await getDocs(collection(db, 'cars', car.id, 'products'));
+    car.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
     resetCarEditor();
     $('carId').value = car.id;
     $('carName').value = car.name || '';
@@ -201,6 +209,8 @@ function renderAdminCars() {
     if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
     if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ التعديلات';
     $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'});
+    } catch (error) { toast('تعذر تحميل منتجات السيارة: ' + (error.message || error.code)); }
+    finally { button.disabled = false; }
   });
 
   document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => {
@@ -491,7 +501,7 @@ function loadCars() {
     }
   }, 12000);
   // Do not orderBy(createdAt): older car documents may not contain this field.
-  return onSnapshot(collection(db,'cars'), async snapshot => {
+  return onSnapshot(collection(db,'cars'), snapshot => {
     receivedFirstSnapshot = true;
     clearTimeout(timeout);
     const docs = [...snapshot.docs].sort((a,b) => {
@@ -499,17 +509,10 @@ function loadCars() {
       const bv = b.data()?.createdAt?.toMillis?.() || 0;
       return bv - av;
     });
-    carsCache = await Promise.all(docs.map(async d => {
-      const data = {id:d.id, ...d.data()};
-      try {
-        const productSnap = await getDocs(collection(db,'cars',d.id,'products'));
-        data.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
-      } catch (e) {
-        console.warn('Products could not be loaded for car:', d.id, e);
-        data.products = [];
-      }
-      return data;
-    }));
+    // Render the car collection immediately. Product subcollections are loaded
+    // only when a visitor opens a car or an admin chooses Edit; this prevents
+    // one slow product query from holding the entire cars screen hostage.
+    carsCache = docs.map(d => ({id:d.id, ...d.data(), products:[]}));
     renderCars();
     if (isAdmin) renderAdminCars();
   }, error => {
@@ -524,56 +527,66 @@ function loadCars() {
 
 if ($('productsEditor')) addProductEditor();
 
-if (configured) {
-  const app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = getFirestore(app);
-  storage = getStorage(app);
-  getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
-  loadSettings();
-  loadCars();
-  onAuthStateChanged(auth, async user => {
-    currentUser = user;
-    isAdmin = false;
-    if (user) {
-      try {
-        const adminSnap = await getDoc(doc(db,'admins',user.uid));
-        isAdmin = adminSnap.exists() && ['admin','Admin'].includes(adminSnap.data()?.role);
-      } catch (e) { console.error('Admin check failed:', e); }
-    }
-    if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);
-    const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
-    if ($('logoutBtn')) {
-      $('logoutBtn').classList.toggle('hidden', !user);
-      $('logoutBtn').textContent = user ? `تسجيل الخروج (${display})` : 'تسجيل الخروج';
-      $('logoutBtn').setAttribute('aria-label', user ? `تسجيل الخروج من حساب ${display}` : 'تسجيل الخروج');
-    }
-    if ($('userGreeting')) {
-      $('userGreeting').textContent = user ? `مرحباً، ${display}` : '';
-      $('userGreeting').classList.toggle('hidden', !user);
-    }
-    if (isAdmin) {
-      hide('authModal');
-      if (isAdminRoute && $('adminShell')) {
-        $('adminShell').classList.remove('admin-locked');
-        $('adminShell').classList.add('admin-authorized');
+async function startFirebase() {
+  if (!configured) {
+    if ($('hoursList')) $('hoursList').innerHTML = '<div class="loading-card">إعدادات Firebase غير مكتملة.</div>';
+    if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">إعدادات Firebase غير مكتملة؛ لا يمكن جلب السيارات حالياً.</div>';
+    renderHours(); setContactLinks();
+    if (isAdminRoute) show('authModal');
+    return;
+  }
+  try {
+    const [appMod, authMod, firestoreMod, storageMod] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'),
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js')
+    ]);
+    ({initializeApp} = appMod);
+    ({getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut} = authMod);
+    ({getFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} = firestoreMod);
+    ({getStorage,ref,uploadBytes,getDownloadURL,deleteObject} = storageMod);
+    const app = initializeApp(firebaseConfig);
+    auth = getAuth(app); db = getFirestore(app); storage = getStorage(app);
+    getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
+    loadSettings(); loadCars();
+    onAuthStateChanged(auth, async user => {
+      currentUser = user; isAdmin = false;
+      if (user) {
+        try {
+          const adminSnap = await getDoc(doc(db,'admins',user.uid));
+          isAdmin = adminSnap.exists() && ['admin','Admin'].includes(adminSnap.data()?.role);
+        } catch (e) { console.error('Admin check failed:', e); toast('تعذر التحقق من صلاحيات الحساب: ' + (e.code || e.message)); }
       }
-      renderAdminCars();
-      if (isAdminRoute) toast('مرحباً بك في لوحة إدارة Max RPM.');
-    } else if (isAdminRoute) {
-      if ($('adminShell')) {
-        $('adminShell').classList.remove('admin-authorized');
-        $('adminShell').classList.add('admin-locked');
+      if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);
+      const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
+      if ($('logoutBtn')) {
+        $('logoutBtn').classList.toggle('hidden', !user);
+        $('logoutBtn').textContent = user ? `تسجيل الخروج (${display})` : 'تسجيل الخروج';
+        $('logoutBtn').setAttribute('aria-label', user ? `تسجيل الخروج من حساب ${display}` : 'تسجيل الخروج');
       }
-      show('authModal');
-      if (user) toast('هذا الحساب لا يملك صلاحية الأدمن.');
-    }
-  });
-} else {
-  if ($('hoursList')) $('hoursList').innerHTML = '<div class="loading-card">أضف إعدادات Firebase لتفعيل أوقات الدوام المباشرة.</div>';
-  if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">الموقع جاهز للتوصيل بقاعدة بيانات Firebase. راجع ملف README.</div>';
-  renderHours();
-  setContactLinks();
-  if ($('loginOpen')) $('loginOpen').onclick = () => { show('authModal'); toast('أكمل إعداد Firebase لتفعيل تسجيل الدخول.'); };
-  if (isAdminRoute) show('authModal');
+      if ($('userGreeting')) {
+        $('userGreeting').textContent = user ? `مرحباً، ${display}` : '';
+        $('userGreeting').classList.toggle('hidden', !user);
+      }
+      if (isAdmin) {
+        hide('authModal');
+        if (isAdminRoute && $('adminShell')) { $('adminShell').classList.remove('admin-locked'); $('adminShell').classList.add('admin-authorized'); }
+        renderAdminCars();
+        if (isAdminRoute) toast('مرحباً بك في لوحة إدارة Max RPM.');
+      } else if (isAdminRoute) {
+        if ($('adminShell')) { $('adminShell').classList.remove('admin-authorized'); $('adminShell').classList.add('admin-locked'); }
+        show('authModal');
+        if (user) toast('هذا الحساب لا يملك صلاحية الأدمن.');
+      }
+    });
+  } catch (error) {
+    console.error('Firebase SDK could not be loaded:', error);
+    const reason = error?.message || 'تعذر تحميل مكتبات Firebase';
+    if ($('hoursList')) $('hoursList').innerHTML = `<div class="loading-card">تعذر الاتصال بخدمات Firebase. تحقق من الإنترنت أو حجب gstatic.com. (${esc(reason)})</div>`;
+    if ($('carsGrid')) $('carsGrid').innerHTML = `<div class="empty-state">تعذر تحميل السيارات بسبب عدم الاتصال بخدمات Firebase. (${esc(reason)})</div>`;
+    if ($('adminCarsList')) $('adminCarsList').innerHTML = `<div class="admin-empty">تعذر الاتصال بقاعدة البيانات: ${esc(reason)}</div>`;
+    toast('تعذر تحميل Firebase. أزرار التنقل في لوحة الإدارة ما زالت تعمل، لكن الحفظ والتحميل غير متاحين.');
+  }
 }
+startFirebase();
