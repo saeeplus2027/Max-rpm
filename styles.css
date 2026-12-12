@@ -149,3 +149,12 @@
 .manage-list-tools .btn{font-size:11px;padding:8px 12px;white-space:nowrap}
 @media(max-width:680px){.manage-list-tools{width:100%;}.manage-list-tools .btn{flex:1}}
 .toast{white-space:pre-line}
+
+/* ===== Show uploaded images in full, exactly as uploaded (no cropping) ===== */
+.car-photo,.car-showcase-card .car-photo{height:240px;background:#f3f6fa;color:#9aa8b7}
+.car-photo img,.car-showcase-card .car-photo img{width:100%;height:100%;object-fit:contain;object-position:center;background:#f3f6fa}
+.car-showcase-card:hover .car-photo img{transform:none}
+.product-image-figure img,.product-card img{display:block;width:100%;height:auto;max-height:420px;object-fit:contain;background:#f3f6fa;border-radius:8px}
+.detail-head img,.accessories-heading>img{width:auto;max-width:100%;height:auto;max-height:260px;object-fit:contain;background:#f3f6fa}
+.admin-cover-preview img{max-width:260px;max-height:200px;object-fit:contain;background:#f3f6fa}
+.admin-car-thumb img,.manage-product-thumb img{object-fit:contain;background:#f3f6fa}
