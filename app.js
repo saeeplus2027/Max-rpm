@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { getStorage, ref, refFromURL, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -62,7 +62,7 @@ function renderHours() {
   $('hoursList').innerHTML = (settings.hours || []).map(line => {
     const [day, ...time] = line.split('|');
     return `<div class="hour-card"><b>${esc(day || '')}</b><span>${esc(time.join('|').trim() || '—')}</span></div>`;
-  }).join('') || '<div class="loading-card">لم تتم إضافة أوقات الدوام بعد.</div>';
+  }).join('') || '<div class="empty-state">لم تتم إضافة أوقات الدوام بعد.</div>';
 }
 function renderCars() {
   if (!$('carsGrid')) return;
@@ -422,11 +422,15 @@ if ($('hoursForm')) $('hoursForm').onsubmit = async event => {
   event.preventDefault();
   if (!requireAdmin()) return;
   try {
-    settings.hours = $('hoursText').value.split('\n').map(x => x.trim()).filter(Boolean);
-    await setDoc(doc(db,'settings','public'), {hours:settings.hours}, {merge:true});
+    const hours = $('hoursText').value.split('\n').map(x => x.trim()).filter(Boolean);
+    await setDoc(doc(db, 'settings', 'public'), { hours, updatedAt: serverTimestamp() }, { merge: true });
+    settings = { ...settings, hours };
     renderHours();
-    toast('تم حفظ أوقات الدوام.');
-  } catch (e) { toast(e.message); }
+    toast('تم حفظ أوقات الدوام بنجاح.');
+  } catch (e) {
+    console.error('Saving business hours failed:', e);
+    toast('تعذر حفظ أوقات الدوام: ' + (e.code === 'permission-denied' ? 'تحقق من صلاحية الأدمن وقواعد Firestore.' : e.message));
+  }
 };
 if ($('contactForm')) $('contactForm').onsubmit = async event => {
   event.preventDefault();
@@ -455,32 +459,53 @@ function activateAdminTab(tabId) {
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
 
 function loadSettings() {
-  return onSnapshot(doc(db,'settings','public'), snapshot => {
-    settings = {...defaults, ...(snapshot.exists() ? snapshot.data() : {})};
+  if ($('hoursList')) $('hoursList').innerHTML = '<div class="loading-card">يتم تحميل أوقات الدوام...</div>';
+  return onSnapshot(doc(db, 'settings', 'public'), snapshot => {
+    const saved = snapshot.exists() ? snapshot.data() : {};
+    settings = { ...defaults, ...saved };
+    if (!Array.isArray(settings.hours)) settings.hours = defaults.hours;
     renderHours();
     setContactLinks();
-    if ($('hoursText')) $('hoursText').value = (settings.hours || []).join('\n');
+    if ($('hoursText')) $('hoursText').value = settings.hours.join('\n');
     if ($('phoneInput')) $('phoneInput').value = settings.phone || '';
     if ($('instagramInput')) $('instagramInput').value = settings.instagram || '';
     if ($('facebookInput')) $('facebookInput').value = settings.facebook || '';
     if ($('mapsInput')) $('mapsInput').value = settings.maps || '';
-  }, error => console.error('Settings listener:', error));
+  }, error => {
+    console.error('Settings listener failed:', error);
+    if ($('hoursList')) $('hoursList').innerHTML = '<div class="empty-state">تعذر تحميل أوقات الدوام. تحقق من اتصال Firebase وقواعد Firestore.</div>';
+    if ($('hoursText') && !$('hoursText').value) $('hoursText').value = defaults.hours.join('\n');
+    toast('تعذر الاتصال بإعدادات الموقع في Firestore.');
+  });
 }
 function loadCars() {
-  return onSnapshot(query(collection(db,'cars'),orderBy('createdAt','desc')), async snapshot => {
-    carsCache = await Promise.all(snapshot.docs.map(async d => {
-      const data = {id:d.id, ...d.data()};
-      try {
-        const productSnap = await getDocs(collection(db,'cars',d.id,'products'));
-        data.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
-      } catch (e) { data.products = []; }
-      return data;
-    }));
-    renderCars();
-    if (isAdmin) renderAdminCars();
+  if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="loading-card">يتم تحميل السيارات...</div>';
+  if ($('adminCarsList')) $('adminCarsList').innerHTML = '<div class="admin-empty">يتم تحميل السيارات...</div>';
+  // لا نستخدم orderBy هنا حتى لا تختفي المستندات القديمة التي لا تحتوي createdAt
+  // أو يفشل الاستعلام بسبب ترتيب/فهرس غير متوفر.
+  return onSnapshot(collection(db, 'cars'), async snapshot => {
+    try {
+      carsCache = await Promise.all(snapshot.docs.map(async d => {
+        const data = { id: d.id, ...d.data() };
+        try {
+          const productSnap = await getDocs(collection(db, 'cars', d.id, 'products'));
+          data.products = productSnap.docs.map(p => ({ id: p.id, ...p.data() }));
+        } catch (e) {
+          console.warn('Could not load products for car:', d.id, e);
+          data.products = [];
+        }
+        return data;
+      }));
+      renderCars();
+      if (isAdmin) renderAdminCars();
+    } catch (error) {
+      console.error('Rendering cars failed:', error);
+      if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">تعذر عرض السيارات حالياً.</div>';
+    }
   }, error => {
-    console.error(error);
-    if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من إعدادات Firebase وقواعد الأمان.</div>';
+    console.error('Cars listener failed:', error);
+    if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من اتصال Firebase وقواعد الأمان.</div>';
+    if ($('adminCarsList')) $('adminCarsList').innerHTML = '<div class="admin-empty">تعذر تحميل السيارات. تحقق من صلاحيات Firestore.</div>';
   });
 }
 
