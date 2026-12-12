@@ -15,3 +15,9 @@
 .cars-page main > .hours-section,
 .cars-page main > .contact-section { display: none !important; }
 .cars-page main > .cars-section { display: block !important; min-height: calc(100vh - 172px); }
+
+
+/* Dedicated admin URL: display the control panel without the public homepage. */
+.admin-page main, .admin-page footer { display:none !important; }
+.admin-page .topbar nav { display:none; }
+.admin-page .brand img { width:48px;height:48px; }
