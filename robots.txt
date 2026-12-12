@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /MAX-RPM/admin.html
+
+Sitemap: https://cybersecurity22-design.github.io/MAX-RPM/sitemap.xml
