@@ -107,3 +107,19 @@
 .admin-page main.admin-shell{display:grid!important}
 .admin-page .admin-shell.admin-authorized{display:grid!important}
 .admin-page .admin-shell.admin-locked{display:none!important}
+
+
+/* Car catalogue cards and photo-removal controls */
+.car-showcase-card{display:flex;flex-direction:column;overflow:hidden;text-align:right;border-radius:20px;background:#fff;border:1px solid rgba(12,35,60,.12);box-shadow:0 12px 34px rgba(3,20,40,.09)}
+.car-showcase-card .car-photo{height:220px;overflow:hidden;background:#eef2f6}
+.car-showcase-card .car-photo img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s}
+.car-showcase-card:hover .car-photo img{transform:scale(1.04)}
+.car-showcase-card .car-info{padding:20px;display:flex;flex:1;flex-direction:column;align-items:flex-start}
+.car-showcase-card .car-info h3{margin:7px 0}
+.car-showcase-card .car-info p{margin:0 0 18px}
+.accessories-cta{display:inline-flex;align-items:center;justify-content:center;margin-top:auto;padding:11px 18px;border-radius:10px;background:#d91f32;color:#fff!important;text-decoration:none;font-weight:800}
+.image-remove-btn{margin-top:9px;border:1px solid #dc3545;color:#b42332;background:#fff;border-radius:9px;padding:8px 12px;cursor:pointer;font:inherit;font-weight:700}
+.image-remove-btn.hidden{display:none!important}
+.product-editor-preview img{max-width:100%;max-height:170px;object-fit:contain}
+
+.accessories-main{width:min(1160px,92%);margin:35px auto 70px}.back-link{display:inline-block;margin-bottom:20px;color:#c51e30;font-weight:800;text-decoration:none}.accessories-heading{display:flex;align-items:center;gap:24px;padding:24px;border-radius:20px;background:#071a32;color:#fff;margin-bottom:30px}.accessories-heading>img{width:220px;height:150px;object-fit:cover;border-radius:14px}.accessories-heading h1{margin:7px 0;font-size:clamp(24px,4vw,38px)}.accessories-heading p{color:#d3dce8}.accessories-count{display:inline-block;padding:7px 12px;background:#d91f32;border-radius:30px;font-weight:800}.accessories-grid{margin-top:18px}.accessory-no-image{height:170px;display:grid;place-items:center;background:#eef2f6;color:#183451;font-weight:900}.accessories-page .product-card{overflow:hidden;border-radius:16px}.accessories-page .product-card h3,.accessories-page .product-card p{margin-inline:16px}.accessories-page .product-card p{margin-bottom:18px}@media(max-width:650px){.accessories-heading{display:block}.accessories-heading>img{width:100%;height:190px;margin-bottom:16px}.accessories-page .topbar{gap:10px;flex-wrap:wrap}}

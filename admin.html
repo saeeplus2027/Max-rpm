@@ -70,7 +70,7 @@
           <div class="admin-form-section-title"><span>01</span><div><b>معلومات السيارة</b><small>الاسم والوصف والصورة الرئيسية</small></div></div>
           <div class="admin-field"><label for="carName">اسم السيارة / التصنيف *</label><input id="carName" required maxlength="100" placeholder="مثال: BYD Seagull"></div>
           <div class="admin-field"><label for="carDescription">وصف السيارة</label><textarea id="carDescription" rows="3" maxlength="700" placeholder="اكتب وصفاً مختصراً للسيارة..."></textarea></div>
-          <div class="admin-field admin-field-wide"><label for="carImage">الصورة الرئيسية للسيارة</label><input id="carImage" type="file" accept="image/*"><small>اختياري — الحد الأقصى 8MB للصورة.</small><div id="carImagePreview" class="admin-cover-preview"></div></div>
+          <div class="admin-field admin-field-wide"><label for="carImage">الصورة الرئيسية للسيارة</label><input id="carImage" type="file" accept="image/*"><small>اختياري — الحد الأقصى 8MB للصورة.</small><div id="carImagePreview" class="admin-cover-preview"></div><button type="button" id="removeCarImageBtn" class="image-remove-btn hidden">حذف صورة السيارة الحالية</button></div>
 
           <div class="admin-form-section-title products-editor-heading"><span>02</span><div><b>منتجات السيارة وصورها</b><small>يمكن إضافة 15 منتجاً كحد أقصى، وصورة واحدة لكل منتج مع عنوان خاص بها.</small></div></div>
           <div class="products-editor-toolbar">
@@ -85,7 +85,7 @@
           </div>
         </form>
         <div class="admin-list-section">
-          <div class="admin-list-heading"><div><h3>السيارات الحالية</h3><p>إدارة السيارات التي تظهر للزوار في صفحة السيارات.</p></div><span id="adminCarsListCount">0 سيارة</span></div>
+          <div class="admin-list-heading"><div><h3>تعديل على السيارات الموجودة</h3><p>اختر سيارة لتعديل اسمها أو وصفها أو صورها ومنتجاتها، أو احذفها نهائياً.</p></div><span id="adminCarsListCount">0 سيارة</span></div>
           <div id="adminCarsList" class="admin-list"><div class="admin-empty">جارٍ تحميل السيارات...</div></div>
         </div>
       </div>

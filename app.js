@@ -1,7 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getStorage, ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+import { getStorage, ref, refFromURL, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const configured = firebaseConfig.apiKey !== 'YOUR_API_KEY' && firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
@@ -71,13 +71,14 @@ function renderCars() {
     return;
   }
   $('carsGrid').innerHTML = carsCache.map(c => `
-    <button class="car-card" data-car="${esc(c.id)}">
+    <article class="car-card car-showcase-card">
       <div class="car-photo">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : '<span>MAX RPM</span>'}</div>
-      <div class="car-info"><span class="eyebrow">CAR CATEGORY</span><h3>${esc(c.name)}</h3>
-      <p>${esc(c.description || 'اكتشف التفاصيل والمنتجات المتوفرة')}</p><span class="card-link">عرض التفاصيل ←</span></div>
-    </button>`).join('');
-  document.querySelectorAll('[data-car]').forEach(b => b.onclick = () => openCar(b.dataset.car));
+      <div class="car-info"><span class="eyebrow">MAX RPM / CARS</span><h3>${esc(c.name)}</h3>
+      <p>${esc(c.description || 'اكتشف الإكسسوارات المتوفرة لهذه السيارة.')}</p>
+      <a class="card-link accessories-cta" href="accessories.html?car=${encodeURIComponent(c.id)}">إكسسوارات المتوفرة ←</a></div>
+    </article>`).join('');
 }
+
 function productImageMarkup(p) {
   const image = p.image || (Array.isArray(p.images) ? p.images[0] : '');
   const title = p.imageTitle || p.name || 'صورة المنتج';
@@ -122,18 +123,28 @@ function productEditorCard(product = {}) {
     <div class="product-editor-fields">
       <div class="admin-field"><label>اسم المنتج *</label><input class="pe-name" maxlength="100" required value="${esc(product.name || '')}" placeholder="مثال: فرشات أرضية"></div>
       <div class="admin-field"><label>وصف المنتج</label><textarea class="pe-description" rows="2" maxlength="500" placeholder="تفاصيل ومواصفات المنتج...">${esc(product.description || '')}</textarea></div>
-      <div class="admin-field"><label>صورة المنتج</label><input class="pe-image" type="file" accept="image/*"><small>صورة واحدة لكل منتج — 8MB كحد أقصى.</small></div>
+      <div class="admin-field"><label>صورة المنتج</label><input class="pe-image" type="file" accept="image/*"><small>صورة واحدة لكل منتج — 8MB كحد أقصى.</small><button type="button" class="image-remove-btn pe-remove-image ${wrap.dataset.existingImage ? '' : 'hidden'}">حذف الصورة الحالية</button></div>
       <div class="admin-field"><label>عنوان الصورة</label><input class="pe-image-title" maxlength="100" value="${esc(imageTitle)}" placeholder="مثال: فرشات جلدية أصلية"></div>
     </div>
     <div class="product-editor-preview">${wrap.dataset.existingImage ? `<img src="${esc(wrap.dataset.existingImage)}" alt="${esc(imageTitle)}">` : '<span>معاينة صورة المنتج</span>'}</div>`;
   wrap.querySelector('.product-remove-btn').onclick = () => { wrap.remove(); renumberProducts(); };
   const fileInput = wrap.querySelector('.pe-image');
+  wrap.dataset.removeImage = 'false';
+  wrap.querySelector('.pe-remove-image').onclick = () => {
+    wrap.dataset.removeImage = 'true';
+    wrap.dataset.existingImage = '';
+    fileInput.value = '';
+    wrap.querySelector('.product-editor-preview').innerHTML = '<span>تم حذف الصورة — احفظ التعديلات للتأكيد</span>';
+    wrap.querySelector('.pe-remove-image').classList.add('hidden');
+  };
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
     const preview = wrap.querySelector('.product-editor-preview');
     if (!file) return;
     if (!file.type.startsWith('image/')) { fileInput.value = ''; toast('اختر ملف صورة صالحاً.'); return; }
     if (file.size > MAX_IMAGE_SIZE) { fileInput.value = ''; toast('حجم الصورة يجب ألا يتجاوز 8MB.'); return; }
+    wrap.dataset.removeImage = 'false';
+    wrap.querySelector('.pe-remove-image').classList.toggle('hidden', !wrap.dataset.existingImage);
     const url = URL.createObjectURL(file);
     preview.innerHTML = `<img src="${url}" alt="معاينة الصورة">`;
   });
@@ -160,6 +171,8 @@ function resetCarEditor() {
   if ($('carId')) $('carId').value = '';
   if ($('productsEditor')) $('productsEditor').innerHTML = '';
   if ($('carImagePreview')) $('carImagePreview').innerHTML = '';
+  $('removeCarImageBtn')?.classList.add('hidden');
+  if ($('carImage')) $('carImage').dataset.removeImage = 'false';
   if ($('cancelEditBtn')) $('cancelEditBtn').classList.add('hidden');
   if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ السيارة والمنتجات';
   updateProductCount();
@@ -183,7 +196,7 @@ function renderAdminCars() {
     $('carId').value = car.id;
     $('carName').value = car.name || '';
     $('carDescription').value = car.description || '';
-    if (car.image) $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`;
+    if (car.image) { $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`; $('removeCarImageBtn')?.classList.remove('hidden'); }
     (car.products || []).slice(0, MAX_PRODUCTS).forEach(p => addProductEditor(p));
     if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
     if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ التعديلات';
@@ -194,7 +207,12 @@ function renderAdminCars() {
     if (!requireAdmin() || !confirm('هل أنت متأكد من حذف السيارة وجميع منتجاتها؟')) return;
     try {
       const productSnap = await getDocs(collection(db, 'cars', button.dataset.delete, 'products'));
-      await Promise.all(productSnap.docs.map(p => deleteDoc(p.ref)));
+      const carToDelete = carsCache.find(c => c.id === button.dataset.delete);
+      await Promise.all(productSnap.docs.map(async productDoc => {
+        await removeStoredImage(productDoc.data()?.image || '');
+        await deleteDoc(productDoc.ref);
+      }));
+      if (carToDelete?.image) await removeStoredImage(carToDelete.image);
       await deleteDoc(doc(db, 'cars', button.dataset.delete));
       toast('تم حذف السيارة ومنتجاتها.');
     } catch (e) { toast('تعذر الحذف: ' + e.message); }
@@ -207,6 +225,11 @@ async function upload(file, path) {
   const storageRef = ref(storage, path);
   await uploadBytes(storageRef, file);
   return getDownloadURL(storageRef);
+}
+async function removeStoredImage(url) {
+  if (!url || !storage) return;
+  try { await deleteObject(refFromURL(storage, url)); }
+  catch (error) { console.warn('Storage image cleanup skipped:', error); }
 }
 function requireAdmin() {
   if (!configured) { toast('إعدادات Firebase غير مكتملة.'); return false; }
@@ -301,8 +324,15 @@ if ($('carImage')) $('carImage').addEventListener('change', () => {
     toast('اختر صورة صالحة لا يتجاوز حجمها 8MB.');
     return;
   }
-  preview.innerHTML = `<span>تم اختيار الصورة: ${esc(file.name)}</span>`;
+  $('carImage').dataset.removeImage = 'false';
+  $('removeCarImageBtn')?.classList.add('hidden');
+  preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="معاينة صورة السيارة">`;
 });
+if ($('removeCarImageBtn')) $('removeCarImageBtn').onclick = () => {
+  if ($('carImage')) { $('carImage').value = ''; $('carImage').dataset.removeImage = 'true'; }
+  $('carImagePreview').innerHTML = '<span>تم تحديد حذف صورة السيارة — احفظ التعديلات للتأكيد</span>';
+  $('removeCarImageBtn').classList.add('hidden');
+};
 if ($('addProductBtn')) $('addProductBtn').onclick = () => addProductEditor();
 if ($('cancelEditBtn')) $('cancelEditBtn').onclick = resetCarEditor;
 if ($('carForm')) $('carForm').onsubmit = async event => {
@@ -328,11 +358,14 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
       updatedAt:serverTimestamp()
     };
     const coverFile = $('carImage').files?.[0];
+    const oldCarImage = carId ? (carsCache.find(c => c.id === carId)?.image || '') : '';
     if (coverFile) carData.image = await upload(coverFile, `cars/${carId || crypto.randomUUID()}/cover-${Date.now()}`);
+    else if ($('carImage')?.dataset.removeImage === 'true') carData.image = '';
     let carRef;
     if (carId) {
       carRef = doc(db, 'cars', carId);
       await updateDoc(carRef, carData);
+      if (oldCarImage && (coverFile || $('carImage')?.dataset.removeImage === 'true')) await removeStoredImage(oldCarImage);
     } else {
       carData.createdAt = serverTimestamp();
       carRef = await addDoc(collection(db, 'cars'), carData);
@@ -350,12 +383,15 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
         updatedAt:serverTimestamp()
       };
       const imageFile = card.querySelector('.pe-image').files?.[0];
+      const oldProductImage = card.dataset.existingImage || '';
       if (imageFile) productData.image = await upload(imageFile, `cars/${carId}/products/${crypto.randomUUID()}-${imageFile.name}`);
+      else if (card.dataset.removeImage === 'true') productData.image = '';
       else if (card.dataset.existingImage) productData.image = card.dataset.existingImage;
       productData.images = productData.image ? [productData.image] : [];
 
       if (productId) {
         await updateDoc(doc(db, 'cars', carId, 'products', productId), productData);
+        if (oldProductImage && (imageFile || card.dataset.removeImage === 'true')) await removeStoredImage(oldProductImage);
         retainedIds.push(productId);
       } else {
         const newProduct = await addDoc(collection(db, 'cars', carId, 'products'), {...productData, createdAt:serverTimestamp()});
@@ -365,7 +401,10 @@ if ($('carForm')) $('carForm').onsubmit = async event => {
 
     const existingSnap = await getDocs(collection(db, 'cars', carId, 'products'));
     const removed = existingSnap.docs.filter(d => !retainedIds.includes(d.id));
-    await Promise.all(removed.map(d => deleteDoc(d.ref)));
+    await Promise.all(removed.map(async productDoc => {
+      await removeStoredImage(productDoc.data()?.image || '');
+      await deleteDoc(productDoc.ref);
+    }));
 
     resetCarEditor();
     toast('تم حفظ السيارة والمنتجات بنجاح.');
