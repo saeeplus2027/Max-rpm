@@ -181,53 +181,123 @@ function resetCarEditor() {
   if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ السيارة والمنتجات';
   updateProductCount();
 }
-function renderAdminCars() {
+async function renderAdminCars() {
   if (!$('adminCarsList')) return;
   const count = carsCache.length;
   if ($('adminCarsCount')) $('adminCarsCount').textContent = count;
   if ($('adminCarsListCount')) $('adminCarsListCount').textContent = `${count} سيارة`;
-  $('adminCarsList').innerHTML = carsCache.map(car => `
-    <article class="admin-car-row">
-      <div class="admin-car-thumb">${car.image ? `<img src="${esc(car.image)}" alt="">` : '<span>RPM</span>'}</div>
-      <div class="admin-car-info"><strong>${esc(car.name)}</strong><small>${esc(car.description || 'بدون وصف')} · ${(car.products || []).length} منتج</small></div>
-      <div class="admin-car-actions"><button type="button" data-edit="${esc(car.id)}">تعديل</button><button type="button" class="danger" data-delete="${esc(car.id)}">حذف</button></div>
-    </article>`).join('') || '<div class="admin-empty">لا توجد سيارات مضافة حتى الآن.</div>';
+  if (!count) {
+    $('adminCarsList').innerHTML = '<div class="admin-empty">لا توجد سيارات مضافة حتى الآن.</div>';
+    return;
+  }
+  $('adminCarsList').innerHTML = '<div class="admin-empty">جارٍ تحميل السيارات والإكسسوارات...</div>';
+  try {
+    const expanded = await Promise.all(carsCache.map(async car => {
+      const snap = await getDocs(collection(db, 'cars', car.id, 'products'));
+      car.products = snap.docs.map(d => ({id:d.id, ...d.data()}));
+      return car;
+    }));
+    // Ignore stale render results if the live cars collection changed meanwhile.
+    if (!$('adminCarsList')) return;
+    $('adminCarsList').innerHTML = expanded.map(car => `
+      <article class="manage-car-card">
+        <div class="manage-car-head">
+          <div class="admin-car-thumb">${car.image ? `<img src="${esc(car.image)}" alt="">` : '<span>RPM</span>'}</div>
+          <div class="admin-car-info"><strong>${esc(car.name)}</strong><small>${esc(car.description || 'بدون وصف')} · ${(car.products || []).length} إكسسوار</small></div>
+          <div class="admin-car-actions">
+            <button type="button" data-edit="${esc(car.id)}">تعديل السيارة والإكسسوارات</button>
+            <button type="button" class="danger" data-delete="${esc(car.id)}">حذف السيارة</button>
+          </div>
+        </div>
+        <div class="manage-products-heading"><b>الإكسسوارات والمنتجات</b><button type="button" class="btn btn-red manage-add-product" data-add-product="${esc(car.id)}">＋ إضافة إكسسوار</button></div>
+        <div class="manage-products-list">${car.products?.length ? car.products.map(product => `
+          <div class="manage-product-row">
+            <div class="manage-product-thumb">${product.image ? `<img src="${esc(product.image)}" alt="">` : '<span>📦</span>'}</div>
+            <div class="manage-product-info"><strong>${esc(product.name || 'منتج بدون اسم')}</strong><small>${esc(product.description || 'بدون وصف')}${product.imageTitle ? ` · عنوان الصورة: ${esc(product.imageTitle)}` : ''}</small></div>
+            <button type="button" class="danger manage-delete-product" data-car-id="${esc(car.id)}" data-product-id="${esc(product.id)}">حذف الإكسسوار</button>
+          </div>`).join('') : '<div class="admin-empty manage-no-products">لا توجد إكسسوارات مضافة لهذه السيارة.</div>'}</div>
+      </article>`).join('');
 
-  document.querySelectorAll('[data-edit]').forEach(button => button.onclick = async () => {
-    const car = carsCache.find(x => x.id === button.dataset.edit);
-    if (!car) return;
-    button.disabled = true;
-    try {
-    const productSnap = await getDocs(collection(db, 'cars', car.id, 'products'));
-    car.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
-    resetCarEditor();
-    $('carId').value = car.id;
-    $('carName').value = car.name || '';
-    $('carDescription').value = car.description || '';
-    if (car.image) { $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`; $('removeCarImageBtn')?.classList.remove('hidden'); }
-    (car.products || []).slice(0, MAX_PRODUCTS).forEach(p => addProductEditor(p));
-    if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
-    if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ التعديلات';
-    $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'});
-    } catch (error) { toast('تعذر تحميل منتجات السيارة: ' + (error.message || error.code)); }
-    finally { button.disabled = false; }
-  });
+    document.querySelectorAll('[data-edit]').forEach(button => button.onclick = async () => {
+      const car = carsCache.find(x => x.id === button.dataset.edit);
+      if (!car) return;
+      button.disabled = true;
+      try {
+        if (!car.products) {
+          const productSnap = await getDocs(collection(db, 'cars', car.id, 'products'));
+          car.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
+        }
+        resetCarEditor();
+        $('carId').value = car.id;
+        $('carName').value = car.name || '';
+        $('carDescription').value = car.description || '';
+        if (car.image) { $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`; $('removeCarImageBtn')?.classList.remove('hidden'); }
+        (car.products || []).slice(0, MAX_PRODUCTS).forEach(product => addProductEditor(product));
+        if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
+        if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ التعديلات';
+        activateAdminTab('carsTab');
+        $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'});
+      } catch (error) { toast('تعذر تحميل منتجات السيارة: ' + (error.message || error.code)); }
+      finally { button.disabled = false; }
+    });
 
-  document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => {
-    if (!requireAdmin() || !confirm('هل أنت متأكد من حذف السيارة وجميع منتجاتها؟')) return;
-    try {
-      const productSnap = await getDocs(collection(db, 'cars', button.dataset.delete, 'products'));
-      const carToDelete = carsCache.find(c => c.id === button.dataset.delete);
-      await Promise.all(productSnap.docs.map(async productDoc => {
-        await removeStoredImage(productDoc.data()?.image || '');
-        await deleteDoc(productDoc.ref);
-      }));
-      if (carToDelete?.image) await removeStoredImage(carToDelete.image);
-      await deleteDoc(doc(db, 'cars', button.dataset.delete));
-      toast('تم حذف السيارة ومنتجاتها.');
-    } catch (e) { toast('تعذر الحذف: ' + e.message); }
-  });
+    document.querySelectorAll('[data-add-product]').forEach(button => button.onclick = async () => {
+      const car = carsCache.find(x => x.id === button.dataset.addProduct);
+      if (!car) return;
+      try {
+        const productSnap = await getDocs(collection(db, 'cars', car.id, 'products'));
+        car.products = productSnap.docs.map(d => ({id:d.id, ...d.data()}));
+        if (car.products.length >= MAX_PRODUCTS) { toast('وصلت هذه السيارة إلى الحد الأعلى: 15 إكسسواراً.'); return; }
+        resetCarEditor();
+        $('carId').value = car.id;
+        $('carName').value = car.name || '';
+        $('carDescription').value = car.description || '';
+        if (car.image) { $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`; $('removeCarImageBtn')?.classList.remove('hidden'); }
+        car.products.forEach(product => addProductEditor(product));
+        addProductEditor();
+        if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
+        if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ الإكسسوار الجديد';
+        activateAdminTab('carsTab');
+        $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'});
+      } catch (error) { toast('تعذر تحميل الإكسسوارات: ' + (error.message || error.code)); }
+    });
+
+    document.querySelectorAll('.manage-delete-product').forEach(button => button.onclick = async () => {
+      if (!requireAdmin() || !confirm('هل تريد حذف هذا الإكسسوار نهائياً؟')) return;
+      button.disabled = true;
+      try {
+        const productRef = doc(db, 'cars', button.dataset.carId, 'products', button.dataset.productId);
+        const productSnap = await getDoc(productRef);
+        if (productSnap.exists()) await removeStoredImage(productSnap.data()?.image || '');
+        await deleteDoc(productRef);
+        const car = carsCache.find(x => x.id === button.dataset.carId);
+        if (car) car.products = (car.products || []).filter(p => p.id !== button.dataset.productId);
+        toast('تم حذف الإكسسوار بنجاح.');
+        renderAdminCars();
+      } catch (error) { toast('تعذر حذف الإكسسوار: ' + (error.message || error.code)); button.disabled = false; }
+    });
+
+    document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => {
+      if (!requireAdmin() || !confirm('هل أنت متأكد من حذف السيارة وجميع إكسسواراتها؟')) return;
+      button.disabled = true;
+      try {
+        const productSnap = await getDocs(collection(db, 'cars', button.dataset.delete, 'products'));
+        const carToDelete = carsCache.find(c => c.id === button.dataset.delete);
+        await Promise.all(productSnap.docs.map(async productDoc => {
+          await removeStoredImage(productDoc.data()?.image || '');
+          await deleteDoc(productDoc.ref);
+        }));
+        if (carToDelete?.image) await removeStoredImage(carToDelete.image);
+        await deleteDoc(doc(db, 'cars', button.dataset.delete));
+        toast('تم حذف السيارة وجميع إكسسواراتها.');
+      } catch (e) { toast('تعذر الحذف: ' + e.message); button.disabled = false; }
+    });
+  } catch (error) {
+    console.error('Admin cars/products load:', error);
+    $('adminCarsList').innerHTML = `<div class="admin-empty">تعذر تحميل السيارات والإكسسوارات: ${esc(error.code || error.message || 'خطأ غير معروف')}</div>`;
+  }
 }
+
 async function upload(file, path) {
   if (!file) return '';
   if (!file.type.startsWith('image/')) throw new Error('الملف المحدد ليس صورة.');
@@ -455,7 +525,8 @@ function activateAdminTab(tabId) {
   const labels = {
     carsTab:['السيارات والمنتجات','أضف سيارة جديدة أو عدّل المنتجات والصور.'],
     hoursTab:['أوقات الدوام','حدّث ساعات استقبال العملاء.'],
-    contactTab:['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.']
+    contactTab:['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.'],
+    manageCarsTab:['التعديل على السيارات المضافة','عدّل السيارات والإكسسوارات أو أضف واحذف المنتجات.']
   };
   if (labels[tabId]) {
     if ($('adminPanelTitle')) $('adminPanelTitle').textContent = labels[tabId][0];
@@ -463,6 +534,7 @@ function activateAdminTab(tabId) {
   }
 }
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
+if ($('manageAddCarBtn')) $('manageAddCarBtn').onclick = () => { resetCarEditor(); activateAdminTab('carsTab'); $('carName')?.focus(); $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'}); };
 
 function loadSettings() {
   let receivedFirstSnapshot = false;

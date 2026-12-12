@@ -37,6 +37,7 @@
     <button class="admin-side-link active" data-admin-tab="carsTab"><span>🚘</span> السيارات والمنتجات</button>
     <button class="admin-side-link" data-admin-tab="hoursTab"><span>🕒</span> أوقات الدوام</button>
     <button class="admin-side-link" data-admin-tab="contactTab"><span>☎</span> بيانات التواصل</button>
+    <button class="admin-side-link" data-admin-tab="manageCarsTab"><span>🛠️</span> التعديل على السيارات المضافة</button>
     <div class="admin-sidebar-footer">
       <span class="admin-live-dot"></span>
       <div><b>متصل بقاعدة البيانات</b><small>Firebase Cloud Firestore</small></div>
@@ -85,8 +86,11 @@
             <span class="admin-save-note">سيتم نشر التغييرات مباشرة بعد الحفظ.</span>
           </div>
         </form>
-        <div class="admin-list-section">
-          <div class="admin-list-heading"><div><h3>تعديل على السيارات الموجودة</h3><p>اختر سيارة لتعديل اسمها أو وصفها أو صورها ومنتجاتها، أو احذفها نهائياً.</p></div><span id="adminCarsListCount">0 سيارة</span></div>
+      </div>
+
+      <div id="manageCarsTab" class="tab-panel hidden">
+        <div class="admin-list-section manage-cars-section">
+          <div class="admin-list-heading"><div><h3>التعديل على السيارات المضافة</h3><p>اعرض كل سيارة وإكسسواراتها. يمكنك تعديل السيارة وإضافة أو تعديل أو حذف الإكسسوارات.</p></div><div class="manage-list-tools"><span id="adminCarsListCount">0 سيارة</span><button type="button" id="manageAddCarBtn" class="btn btn-red">＋ إضافة سيارة جديدة</button></div></div>
           <div id="adminCarsList" class="admin-list"><div class="admin-empty">جارٍ تحميل السيارات...</div></div>
         </div>
       </div>
@@ -147,7 +151,8 @@ document.querySelectorAll('[data-admin-tab]').forEach(function(button){
     var titles = {
       carsTab: ['السيارات والمنتجات','أضف سيارة جديدة أو عدّل المنتجات والصور.'],
       hoursTab: ['أوقات الدوام','حدّث ساعات استقبال العملاء.'],
-      contactTab: ['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.']
+      contactTab: ['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.'],
+      manageCarsTab: ['التعديل على السيارات المضافة','عدّل السيارات والإكسسوارات أو أضف واحذف المنتجات.']
     };
     if (titles[target]) {
       var title = document.getElementById('adminPanelTitle');

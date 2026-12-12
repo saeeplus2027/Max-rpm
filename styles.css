@@ -123,3 +123,28 @@
 .product-editor-preview img{max-width:100%;max-height:170px;object-fit:contain}
 
 .accessories-main{width:min(1160px,92%);margin:35px auto 70px}.back-link{display:inline-block;margin-bottom:20px;color:#c51e30;font-weight:800;text-decoration:none}.accessories-heading{display:flex;align-items:center;gap:24px;padding:24px;border-radius:20px;background:#071a32;color:#fff;margin-bottom:30px}.accessories-heading>img{width:220px;height:150px;object-fit:cover;border-radius:14px}.accessories-heading h1{margin:7px 0;font-size:clamp(24px,4vw,38px)}.accessories-heading p{color:#d3dce8}.accessories-count{display:inline-block;padding:7px 12px;background:#d91f32;border-radius:30px;font-weight:800}.accessories-grid{margin-top:18px}.accessory-no-image{height:170px;display:grid;place-items:center;background:#eef2f6;color:#183451;font-weight:900}.accessories-page .product-card{overflow:hidden;border-radius:16px}.accessories-page .product-card h3,.accessories-page .product-card p{margin-inline:16px}.accessories-page .product-card p{margin-bottom:18px}@media(max-width:650px){.accessories-heading{display:block}.accessories-heading>img{width:100%;height:190px;margin-bottom:16px}.accessories-page .topbar{gap:10px;flex-wrap:wrap}}
+
+/* Dedicated car and accessories management tab */
+.manage-cars-section{border-top:0;margin-top:0;padding-top:4px}
+.manage-car-card{border:1px solid #e5ebf2;border-radius:15px;background:#fff;padding:15px;margin:14px 0;box-shadow:0 5px 18px #071a3208}
+.manage-car-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.manage-car-head .admin-car-info{flex:1;min-width:150px}
+.manage-car-head .admin-car-actions{display:flex;gap:7px;flex-wrap:wrap}
+.manage-car-head .admin-car-actions button,.manage-product-row>button{border:0;border-radius:8px;padding:8px 11px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;background:#eaf2fa;color:#13558b}
+.manage-car-head .admin-car-actions button.danger,.manage-product-row>button.danger{background:#fff0f0;color:#c52832}
+.manage-products-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #edf1f5;margin-top:14px;padding-top:13px;color:#17324e;font-size:12px}
+.manage-products-heading .btn{font-size:11px;padding:8px 12px}
+.manage-products-list{display:grid;gap:8px;margin-top:10px}
+.manage-product-row{display:flex;align-items:center;gap:10px;background:#f7f9fc;border:1px solid #edf1f5;border-radius:10px;padding:9px}
+.manage-product-thumb{width:48px;height:48px;border-radius:8px;background:#eaf0f6;display:grid;place-items:center;overflow:hidden;flex:none}
+.manage-product-thumb img{width:100%;height:100%;object-fit:cover}
+.manage-product-info{flex:1;min-width:0}
+.manage-product-info strong,.manage-product-info small{display:block;overflow-wrap:anywhere}
+.manage-product-info strong{font-size:12px;color:#17324e}
+.manage-product-info small{font-size:10px;color:#8794a4;margin-top:3px;line-height:1.6}
+.manage-no-products{padding:12px;text-align:center}
+@media(max-width:680px){.manage-car-head .admin-car-actions{width:100%}.manage-car-head .admin-car-actions button{flex:1}.manage-products-heading{align-items:stretch;flex-direction:column}.manage-products-heading .btn{width:100%}.manage-product-row{flex-wrap:wrap}.manage-product-row>button{width:100%}}
+.manage-list-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.manage-list-tools>span{font-size:10px;font-weight:900;background:#eef4fa;color:#27577f;padding:7px 10px;border-radius:20px}
+.manage-list-tools .btn{font-size:11px;padding:8px 12px;white-space:nowrap}
+@media(max-width:680px){.manage-list-tools{width:100%;}.manage-list-tools .btn{flex:1}}
