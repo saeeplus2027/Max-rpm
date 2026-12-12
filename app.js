@@ -16,7 +16,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',
 document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)hide(m.id)}));
 if($('year'))$('year').textContent=new Date().getFullYear();
 if($('menuBtn'))$('menuBtn').onclick=()=>document.querySelector('nav')?.classList.toggle('open');
-$('loginOpen').onclick=()=>show('authModal');$('adminOpen').onclick=()=>{location.href='admin.html'};
+if($('loginOpen'))$('loginOpen').onclick=()=>show('authModal');if($('adminOpen'))$('adminOpen').onclick=()=>{location.href='admin.html'};
 if($('contactToggle'))$('contactToggle').onclick=()=>{$('contactLinks').classList.toggle('hidden');$('contactToggle').querySelector('span').textContent=$('contactLinks').classList.contains('hidden')?'＋':'−'};
 if($('whatsappAction'))$('whatsappAction').onclick=()=>{if(!settings.phone){toast('سيتم إضافة رقم التواصل قريباً');return}const clean=settings.phone.replace(/\D/g,'');const choice=confirm('اضغط موافق لفتح واتساب، أو إلغاء لإجراء اتصال هاتفي.');location.href=choice?`https://wa.me/${clean}`:`tel:+${clean}`};
 function setContactLinks(){[['instagramLink','instagram'],['facebookLink','facebook'],['mapsLink','maps']].forEach(([id,key])=>{const el=$(id);if(!el)return;el.href=settings[key]||'#';el.style.opacity=settings[key]?1:.55;el.onclick=e=>{if(!settings[key]){e.preventDefault();toast('سيتم إضافة الرابط قريباً')}}})}
