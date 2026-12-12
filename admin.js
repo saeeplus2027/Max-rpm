@@ -1,4 +1,2 @@
-// Dedicated entry point for the Max RPM admin page.
-// The shared application module detects admin.html and handles authentication,
-// authorization, Firestore data, Storage uploads, and the admin dashboard.
+// Entry point for the dedicated Max RPM administration dashboard.
 import './app.js';

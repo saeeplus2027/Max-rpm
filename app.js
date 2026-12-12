@@ -1,45 +1,498 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const configured = firebaseConfig.apiKey !== 'YOUR_API_KEY' && firebaseConfig.projectId !== 'YOUR_PROJECT_ID';
 const $ = id => document.getElementById(id);
-let auth, db, storage, currentUser = null, isAdmin = false, carsCache = [];
-const defaults = {hours: ['السبت | 9:00 صباحاً - 6:00 مساءً','الأحد | 9:00 صباحاً - 6:00 مساءً','الاثنين | 9:00 صباحاً - 6:00 مساءً','الثلاثاء | 9:00 صباحاً - 6:00 مساءً','الأربعاء | 9:00 صباحاً - 6:00 مساءً','الخميس | 9:00 صباحاً - 6:00 مساءً','الجمعة | مغلق'], phone:'', instagram:'', facebook:'', maps:''};
-let settings = {...defaults};
+let auth, db, storage, currentUser = null, isAdmin = false, carsCache = [], settings = {};
+const MAX_PRODUCTS = 15;
+const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
+const defaults = {
+  hours: ['السبت | 9:00 صباحاً - 6:00 مساءً','الأحد | 9:00 صباحاً - 6:00 مساءً','الاثنين | 9:00 صباحاً - 6:00 مساءً','الثلاثاء | 9:00 صباحاً - 6:00 مساءً','الأربعاء | 9:00 صباحاً - 6:00 مساءً','الخميس | 9:00 صباحاً - 6:00 مساءً','الجمعة | مغلق'],
+  phone:'', instagram:'', facebook:'', maps:''
+};
+settings = {...defaults};
 const isAdminRoute = /(?:^|\/)admin\.html$/i.test(location.pathname);
-function toast(msg){const el=$('toast');if(!el)return;el.textContent=msg;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),3500)}
-function show(id){const el=$(id);if(el)el.classList.remove('hidden')} function hide(id){const el=$(id);if(el)el.classList.add('hidden')}
-document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>hide(b.dataset.close)));
-document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)hide(m.id)}));
-if($('year'))$('year').textContent=new Date().getFullYear();
-if($('menuBtn'))$('menuBtn').onclick=()=>document.querySelector('nav')?.classList.toggle('open');
-if($('loginOpen'))$('loginOpen').onclick=()=>show('authModal');if($('adminOpen'))$('adminOpen').onclick=()=>{location.href='admin.html'};
-if($('contactToggle'))$('contactToggle').onclick=()=>{$('contactLinks').classList.toggle('hidden');$('contactToggle').querySelector('span').textContent=$('contactLinks').classList.contains('hidden')?'＋':'−'};
-if($('whatsappAction'))$('whatsappAction').onclick=()=>{if(!settings.phone){toast('سيتم إضافة رقم التواصل قريباً');return}const clean=settings.phone.replace(/\D/g,'');const choice=confirm('اضغط موافق لفتح واتساب، أو إلغاء لإجراء اتصال هاتفي.');location.href=choice?`https://wa.me/${clean}`:`tel:+${clean}`};
-function setContactLinks(){[['instagramLink','instagram'],['facebookLink','facebook'],['mapsLink','maps']].forEach(([id,key])=>{const el=$(id);if(!el)return;el.href=settings[key]||'#';el.style.opacity=settings[key]?1:.55;el.onclick=e=>{if(!settings[key]){e.preventDefault();toast('سيتم إضافة الرابط قريباً')}}})}
-function renderHours(){ if(!$('hoursList'))return; $('hoursList').innerHTML=(settings.hours||[]).map(line=>{const [day,...time]=line.split('|');return `<div class="hour-card"><b>${esc(day||'')}</b><span>${esc(time.join('|').trim()||'—')}</span></div>`}).join('')||'<div class="loading-card">لم تتم إضافة أوقات الدوام بعد.</div>' }
-function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function renderCars(){if(!$('carsGrid'))return;if(!carsCache.length){$('carsGrid').innerHTML='<div class="empty-state">لا توجد سيارات مضافة حالياً. تابعنا للاطلاع على الإضافات الجديدة.</div>';return}$('carsGrid').innerHTML=carsCache.map(c=>`<button class="car-card" data-car="${esc(c.id)}"><div class="car-photo">${c.image?`<img src="${esc(c.image)}" alt="${esc(c.name)}">`:'<span>MAX RPM</span>'}</div><div class="car-info"><span class="eyebrow">CAR CATEGORY</span><h3>${esc(c.name)}</h3><p>${esc(c.description||'اكتشف التفاصيل والمنتجات المتوفرة')}</p><span class="card-link">عرض التفاصيل ←</span></div></button>`).join('');document.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>openCar(b.dataset.car))}
-async function openCar(id){const c=carsCache.find(x=>x.id===id);if(!c)return;let products=c.products||[];if(configured){try{const snap=await getDocs(collection(db,'cars',id,'products'));products=snap.docs.map(d=>({id:d.id,...d.data()}))}catch(e){console.warn(e)}}$('carDetails').innerHTML=`<div class="detail-head">${c.image?`<img src="${esc(c.image)}" alt="">`:''}<div><span class="eyebrow">MAX RPM COLLECTION</span><h2>${esc(c.name)}</h2><p>${esc(c.description||'')}</p></div></div><h3 class="products-title">المنتجات والتفاصيل</h3><div class="product-grid">${products.length?products.map(p=>`<article class="product-card">${(p.images||[]).map(src=>`<img src="${esc(src)}" alt="${esc(p.name)}">`).join('')}<h4>${esc(p.name||'منتج')}</h4><p>${esc(p.description||'')}</p></article>`).join(''):'<p class="empty-state">لا توجد منتجات مضافة لهذه السيارة بعد.</p>'}</div>`;show('carModal')}
-function renderAdminCars(){if(!$('adminCarsList'))return;$('adminCarsList').innerHTML=carsCache.map(c=>`<div class="admin-row"><span>${esc(c.name)}</span><div><button data-edit="${esc(c.id)}">تعديل</button><button class="danger" data-delete="${esc(c.id)}">حذف</button></div></div>`).join('')||'<p class="hint">لا توجد سيارات حالياً.</p>';document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const c=carsCache.find(x=>x.id===b.dataset.edit);$('carId').value=c.id;$('carName').value=c.name;$('carDescription').value=c.description||'';$('productName').value='';$('productDescription').value='';$('carForm').scrollIntoView({behavior:'smooth'})});document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('هل أنت متأكد من حذف السيارة؟'))return;try{await deleteDoc(doc(db,'cars',b.dataset.delete));toast('تم حذف السيارة')}catch(e){toast('تعذر الحذف: '+e.message)}})}
-async function upload(file,path){if(!file)return '';if(file.size>8*1024*1024)throw Error('حجم الصورة يجب ألا يتجاوز 8MB');const r=ref(storage,path);await uploadBytes(r,file);return await getDownloadURL(r)}
-function requireAdmin(){if(!configured){toast('أضف إعدادات Firebase أولاً');return false}if(!currentUser||!isAdmin){toast('هذه الخاصية مخصصة للأدمن');return false}return true}
-function getAuthEmail(){const email=$('authEmail').value.trim();if(!email){toast('أدخل البريد الإلكتروني أولاً');$('authEmail').focus();return ''}return email}
-function getAuthName(required=false){const name=$('authName')?.value.trim()||'';if(required&&!name){toast('أدخل اسم المستخدم');$('authName')?.focus();return null}return name}
-function getAuthPassword(){const pass=$('authPassword').value;if(!pass||pass.length<6){toast('أدخل كلمة مرور من 6 أحرف على الأقل');$('authPassword').focus();return ''}return pass}
-$('emailLoginBtn').onclick=async()=>{if(!configured){toast('تحقق من إعدادات Firebase أولاً');return}const name=getAuthName(true),email=getAuthEmail(),pass=getAuthPassword();if(!email||!pass)return;try{const credential=await signInWithEmailAndPassword(auth,email,pass);if(name)await updateProfile(credential.user,{displayName:name});toast('تم تسجيل الدخول بنجاح');hide('authModal')}catch(err){toast(authError(err))}};
-$('emailCreateBtn').onclick=async()=>{if(!configured){toast('تحقق من إعدادات Firebase أولاً');return}const name=getAuthName(true),email=getAuthEmail(),pass=getAuthPassword();if(!name||!email||!pass)return;try{const credential=await createUserWithEmailAndPassword(auth,email,pass);await updateProfile(credential.user,{displayName:name});toast('تم إنشاء الحساب بنجاح');hide('authModal')}catch(err){toast(authError(err))}};
-$('resetPasswordBtn').onclick=async()=>{if(!configured){toast('تحقق من إعدادات Firebase أولاً');return}const email=getAuthEmail();if(!email)return;try{await sendPasswordResetEmail(auth,email);toast('تم إرسال رابط تغيير كلمة المرور إلى بريدك الإلكتروني')}catch(err){toast(authError(err))}};
-$('googleLogin').onclick=async()=>{if(!configured){toast('تحقق من إعدادات Firebase أولاً');return}try{const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await signInWithPopup(auth,provider);hide('authModal');toast('تم تسجيل الدخول باستخدام Google')}catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)){try{await signInWithRedirect(auth,new GoogleAuthProvider())}catch(re){toast(authError(re))}}else{toast(authError(e))}}};
-if($('logoutBtn'))$('logoutBtn').onclick=()=>signOut(auth);
-function authError(e){return ({'auth/invalid-email':'البريد الإلكتروني غير صحيح','auth/weak-password':'كلمة المرور يجب أن تكون 6 أحرف على الأقل','auth/email-already-in-use':'هذا البريد مسجل مسبقاً. استخدم زر تسجيل الدخول.','auth/user-not-found':'لا يوجد حساب بهذا البريد. أنشئ حساباً جديداً أولاً.','auth/invalid-credential':'البريد الإلكتروني أو كلمة المرور غير صحيحة.','auth/wrong-password':'كلمة المرور غير صحيحة.','auth/popup-closed-by-user':'أغلقت نافذة تسجيل الدخول قبل إكمال العملية.','auth/popup-blocked':'المتصفح منع نافذة Google؛ سنحاول تحويلك لتسجيل الدخول.','auth/unauthorized-domain':`عنوان الموقع الحالي (${location.hostname}) غير مضاف إلى Firebase Authentication > Settings > Authorized domains. أضف اسم النطاق كما يظهر بين القوسين فقط، دون https أو مسار.`,'auth/operation-not-allowed':'فعّل مزود Google أو Email/Password من Firebase Authentication > Sign-in method.','auth/network-request-failed':'تحقق من اتصال الإنترنت وحاول مرة أخرى.','auth/too-many-requests':'محاولات كثيرة. انتظر قليلاً ثم حاول مجدداً.','auth/invalid-action-code':'رابط تغيير كلمة المرور غير صالح أو منتهي. اطلب رابطاً جديداً.'})[e.code]||('حدث خطأ: '+(e.message||e.code))}
-if($('carForm'))$('carForm').onsubmit=async e=>{e.preventDefault();if(!requireAdmin())return;try{let id=$('carId').value;const car={name:$('carName').value.trim(),description:$('carDescription').value.trim(),updatedAt:serverTimestamp()};const file=$('carImage').files[0];if(file)car.image=await upload(file,`cars/${id||crypto.randomUUID()}/cover-${Date.now()}`);let carRef;if(id){carRef=doc(db,'cars',id);await updateDoc(carRef,car)}else{car.createdAt=serverTimestamp();carRef=await addDoc(collection(db,'cars'),car);id=carRef.id}const pname=$('productName').value.trim();if(pname){const images=[];for(const f of $('productImages').files)images.push(await upload(f,`cars/${id}/products/${crypto.randomUUID()}-${f.name}`));await addDoc(collection(db,'cars',id,'products'),{name:pname,description:$('productDescription').value.trim(),images,createdAt:serverTimestamp()})}$('carForm').reset();$('carId').value='';toast('تم حفظ البيانات بنجاح')}catch(err){toast('تعذر الحفظ: '+err.message)}};
-if($('hoursForm'))$('hoursForm').onsubmit=async e=>{e.preventDefault();if(!requireAdmin())return;try{settings.hours=$('hoursText').value.split('\n').map(x=>x.trim()).filter(Boolean);await setDoc(doc(db,'settings','public'),{hours:settings.hours},{merge:true});renderHours();toast('تم حفظ أوقات الدوام')}catch(e){toast(e.message)}};
-if($('contactForm'))$('contactForm').onsubmit=async e=>{e.preventDefault();if(!requireAdmin())return;try{settings={...settings,phone:$('phoneInput').value.trim(),instagram:$('instagramInput').value.trim(),facebook:$('facebookInput').value.trim(),maps:$('mapsInput').value.trim()};await setDoc(doc(db,'settings','public'),{phone:settings.phone,instagram:settings.instagram,facebook:settings.facebook,maps:settings.maps},{merge:true});setContactLinks();toast('تم حفظ بيانات التواصل')}catch(e){toast(e.message)}};
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tab-panel').forEach(x=>x.classList.toggle('hidden',x.id!==b.dataset.tab))});
-function loadSettings(){return onSnapshot(doc(db,'settings','public'),s=>{settings={...defaults,...(s.exists()?s.data():{})};renderHours();setContactLinks();if($('hoursText'))$('hoursText').value=(settings.hours||[]).join('\n');if($('phoneInput'))$('phoneInput').value=settings.phone||'';if($('instagramInput'))$('instagramInput').value=settings.instagram||'';if($('facebookInput'))$('facebookInput').value=settings.facebook||'';if($('mapsInput'))$('mapsInput').value=settings.maps||''})}
-function loadCars(){return onSnapshot(query(collection(db,'cars'),orderBy('createdAt','desc')),async snap=>{carsCache=await Promise.all(snap.docs.map(async d=>{const data={id:d.id,...d.data()};try{const ps=await getDocs(collection(db,'cars',d.id,'products'));data.products=ps.docs.map(p=>({id:p.id,...p.data()}))}catch{}return data}));renderCars();if(isAdmin)renderAdminCars()},e=>{console.error(e);if($('carsGrid'))$('carsGrid').innerHTML='<div class="empty-state">تعذر تحميل السيارات. تحقق من إعدادات Firebase وقواعد الأمان.</div>'})}
-if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);storage=getStorage(app);getRedirectResult(auth).then(result=>{if(result?.user)toast('تم تسجيل الدخول باستخدام Google')}).catch(e=>toast(authError(e)));loadSettings();loadCars();onAuthStateChanged(auth,async user=>{currentUser=user;isAdmin=false;if(user){try{const adminSnap=await getDoc(doc(db,'admins',user.uid));isAdmin=adminSnap.exists()&&(adminSnap.data()?.role==='admin'||adminSnap.data()?.role==='Admin')}catch(e){console.error(e)}}if($('loginOpen'))$('loginOpen').classList.toggle('hidden',!!user);if($('adminOpen'))$('adminOpen').classList.remove('hidden');if($('logoutBtn'))$('logoutBtn').classList.toggle('hidden',!user);if($('userGreeting')){const display=user?(user.displayName||user.email?.split('@')[0]||'مستخدم'):'';$('userGreeting').textContent=user?`مرحباً، ${display}`:'';$('userGreeting').classList.toggle('hidden',!user)}if(isAdmin)renderAdminCars();if(isAdminRoute){if(isAdmin){show('adminModal');hide('authModal')}else if(user){toast('هذا الحساب لا يملك صلاحية الأدمن.');location.replace('index.html')}else{show('authModal')}}})}else{if($('hoursList'))$('hoursList').innerHTML='<div class="loading-card">أضف إعدادات Firebase لتفعيل أوقات الدوام المباشرة.</div>';if($('carsGrid'))$('carsGrid').innerHTML='<div class="empty-state">الموقع جاهز للتوصيل بقاعدة بيانات Firebase. راجع ملف README.</div>';renderHours();setContactLinks();if($('loginOpen'))$('loginOpen').onclick=()=>{show('authModal');toast('أكمل إعداد Firebase لتفعيل تسجيل الدخول')};if(isAdminRoute){show('authModal');toast('تحقق من إعداد Firebase لتسجيل الدخول إلى لوحة الأدمن')}}
+if (isAdminRoute && $('adminShell')) $('adminShell').classList.add('admin-locked');
+
+function toast(message) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove('show'), 3500);
+}
+function show(id) { $(id)?.classList.remove('hidden'); }
+function hide(id) { $(id)?.classList.add('hidden'); }
+function esc(value='') {
+  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => hide(b.dataset.close)));
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hide(m.id); }));
+if ($('year')) $('year').textContent = new Date().getFullYear();
+if ($('menuBtn')) $('menuBtn').onclick = () => document.querySelector('nav')?.classList.toggle('open');
+if ($('loginOpen')) $('loginOpen').onclick = () => show('authModal');
+if ($('contactToggle')) $('contactToggle').onclick = () => {
+  $('contactLinks')?.classList.toggle('hidden');
+  const symbol = $('contactToggle').querySelector('span');
+  if (symbol) symbol.textContent = $('contactLinks').classList.contains('hidden') ? '＋' : '−';
+};
+if ($('whatsappAction')) $('whatsappAction').onclick = () => {
+  if (!settings.phone) { toast('سيتم إضافة رقم التواصل قريباً'); return; }
+  const clean = settings.phone.replace(/\D/g, '');
+  const choice = confirm('اضغط موافق لفتح واتساب، أو إلغاء لإجراء اتصال هاتفي.');
+  location.href = choice ? `https://wa.me/${clean}` : `tel:+${clean}`;
+};
+
+function setContactLinks() {
+  [['instagramLink','instagram'],['facebookLink','facebook'],['mapsLink','maps']].forEach(([id,key]) => {
+    const el = $(id);
+    if (!el) return;
+    el.href = settings[key] || '#';
+    el.style.opacity = settings[key] ? 1 : .55;
+    el.onclick = e => { if (!settings[key]) { e.preventDefault(); toast('سيتم إضافة الرابط قريباً'); } };
+  });
+}
+function renderHours() {
+  if (!$('hoursList')) return;
+  $('hoursList').innerHTML = (settings.hours || []).map(line => {
+    const [day, ...time] = line.split('|');
+    return `<div class="hour-card"><b>${esc(day || '')}</b><span>${esc(time.join('|').trim() || '—')}</span></div>`;
+  }).join('') || '<div class="loading-card">لم تتم إضافة أوقات الدوام بعد.</div>';
+}
+function renderCars() {
+  if (!$('carsGrid')) return;
+  if (!carsCache.length) {
+    $('carsGrid').innerHTML = '<div class="empty-state">لا توجد سيارات مضافة حالياً. تابعنا للاطلاع على الإضافات الجديدة.</div>';
+    return;
+  }
+  $('carsGrid').innerHTML = carsCache.map(c => `
+    <button class="car-card" data-car="${esc(c.id)}">
+      <div class="car-photo">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : '<span>MAX RPM</span>'}</div>
+      <div class="car-info"><span class="eyebrow">CAR CATEGORY</span><h3>${esc(c.name)}</h3>
+      <p>${esc(c.description || 'اكتشف التفاصيل والمنتجات المتوفرة')}</p><span class="card-link">عرض التفاصيل ←</span></div>
+    </button>`).join('');
+  document.querySelectorAll('[data-car]').forEach(b => b.onclick = () => openCar(b.dataset.car));
+}
+function productImageMarkup(p) {
+  const image = p.image || (Array.isArray(p.images) ? p.images[0] : '');
+  const title = p.imageTitle || p.name || 'صورة المنتج';
+  return image ? `<figure class="product-image-figure"><img src="${esc(image)}" alt="${esc(title)}"><figcaption>${esc(title)}</figcaption></figure>` : '';
+}
+async function openCar(id) {
+  const car = carsCache.find(x => x.id === id);
+  if (!car) return;
+  let products = car.products || [];
+  if (configured) {
+    try {
+      const snap = await getDocs(collection(db, 'cars', id, 'products'));
+      products = snap.docs.map(d => ({id:d.id, ...d.data()}));
+    } catch (e) { console.warn(e); }
+  }
+  $('carDetails').innerHTML = `
+    <div class="detail-head">${car.image ? `<img src="${esc(car.image)}" alt="${esc(car.name)}">` : ''}
+      <div><span class="eyebrow">MAX RPM COLLECTION</span><h2>${esc(car.name)}</h2><p>${esc(car.description || '')}</p></div>
+    </div>
+    <h3 class="products-title">المنتجات والتفاصيل</h3>
+    <div class="product-grid">${products.length ? products.map(p => `
+      <article class="product-card">
+        ${productImageMarkup(p)}
+        <h4>${esc(p.name || 'منتج')}</h4><p>${esc(p.description || '')}</p>
+      </article>`).join('') : '<p class="empty-state">لا توجد منتجات مضافة لهذه السيارة بعد.</p>'}</div>`;
+  show('carModal');
+}
+
+function updateProductCount() {
+  const count = document.querySelectorAll('.product-editor-card').length;
+  if ($('productCountLabel')) $('productCountLabel').textContent = `${count} / ${MAX_PRODUCTS} منتج`;
+  if ($('addProductBtn')) $('addProductBtn').disabled = count >= MAX_PRODUCTS;
+}
+function productEditorCard(product = {}) {
+  const wrap = document.createElement('article');
+  wrap.className = 'product-editor-card';
+  wrap.dataset.productId = product.id || '';
+  wrap.dataset.existingImage = product.image || (Array.isArray(product.images) ? product.images[0] || '' : '');
+  const imageTitle = product.imageTitle || product.name || '';
+  wrap.innerHTML = `
+    <div class="product-editor-top"><span class="product-editor-number"></span><button type="button" class="product-remove-btn">حذف المنتج ×</button></div>
+    <div class="product-editor-fields">
+      <div class="admin-field"><label>اسم المنتج *</label><input class="pe-name" maxlength="100" required value="${esc(product.name || '')}" placeholder="مثال: فرشات أرضية"></div>
+      <div class="admin-field"><label>وصف المنتج</label><textarea class="pe-description" rows="2" maxlength="500" placeholder="تفاصيل ومواصفات المنتج...">${esc(product.description || '')}</textarea></div>
+      <div class="admin-field"><label>صورة المنتج</label><input class="pe-image" type="file" accept="image/*"><small>صورة واحدة لكل منتج — 8MB كحد أقصى.</small></div>
+      <div class="admin-field"><label>عنوان الصورة</label><input class="pe-image-title" maxlength="100" value="${esc(imageTitle)}" placeholder="مثال: فرشات جلدية أصلية"></div>
+    </div>
+    <div class="product-editor-preview">${wrap.dataset.existingImage ? `<img src="${esc(wrap.dataset.existingImage)}" alt="${esc(imageTitle)}">` : '<span>معاينة صورة المنتج</span>'}</div>`;
+  wrap.querySelector('.product-remove-btn').onclick = () => { wrap.remove(); renumberProducts(); };
+  const fileInput = wrap.querySelector('.pe-image');
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    const preview = wrap.querySelector('.product-editor-preview');
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { fileInput.value = ''; toast('اختر ملف صورة صالحاً.'); return; }
+    if (file.size > MAX_IMAGE_SIZE) { fileInput.value = ''; toast('حجم الصورة يجب ألا يتجاوز 8MB.'); return; }
+    const url = URL.createObjectURL(file);
+    preview.innerHTML = `<img src="${url}" alt="معاينة الصورة">`;
+  });
+  return wrap;
+}
+function renumberProducts() {
+  document.querySelectorAll('.product-editor-card').forEach((card, index) => {
+    card.querySelector('.product-editor-number').textContent = `المنتج ${index + 1}`;
+  });
+  updateProductCount();
+}
+function addProductEditor(product = {}) {
+  const editor = $('productsEditor');
+  if (!editor) return;
+  if (editor.querySelectorAll('.product-editor-card').length >= MAX_PRODUCTS) {
+    toast('الحد الأعلى هو 15 منتجاً لكل سيارة.');
+    return;
+  }
+  editor.appendChild(productEditorCard(product));
+  renumberProducts();
+}
+function resetCarEditor() {
+  $('carForm')?.reset();
+  if ($('carId')) $('carId').value = '';
+  if ($('productsEditor')) $('productsEditor').innerHTML = '';
+  if ($('carImagePreview')) $('carImagePreview').innerHTML = '';
+  if ($('cancelEditBtn')) $('cancelEditBtn').classList.add('hidden');
+  if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ السيارة والمنتجات';
+  updateProductCount();
+}
+function renderAdminCars() {
+  if (!$('adminCarsList')) return;
+  const count = carsCache.length;
+  if ($('adminCarsCount')) $('adminCarsCount').textContent = count;
+  if ($('adminCarsListCount')) $('adminCarsListCount').textContent = `${count} سيارة`;
+  $('adminCarsList').innerHTML = carsCache.map(car => `
+    <article class="admin-car-row">
+      <div class="admin-car-thumb">${car.image ? `<img src="${esc(car.image)}" alt="">` : '<span>RPM</span>'}</div>
+      <div class="admin-car-info"><strong>${esc(car.name)}</strong><small>${esc(car.description || 'بدون وصف')} · ${(car.products || []).length} منتج</small></div>
+      <div class="admin-car-actions"><button type="button" data-edit="${esc(car.id)}">تعديل</button><button type="button" class="danger" data-delete="${esc(car.id)}">حذف</button></div>
+    </article>`).join('') || '<div class="admin-empty">لا توجد سيارات مضافة حتى الآن.</div>';
+
+  document.querySelectorAll('[data-edit]').forEach(button => button.onclick = () => {
+    const car = carsCache.find(x => x.id === button.dataset.edit);
+    if (!car) return;
+    resetCarEditor();
+    $('carId').value = car.id;
+    $('carName').value = car.name || '';
+    $('carDescription').value = car.description || '';
+    if (car.image) $('carImagePreview').innerHTML = `<img src="${esc(car.image)}" alt="صورة السيارة الحالية">`;
+    (car.products || []).slice(0, MAX_PRODUCTS).forEach(p => addProductEditor(p));
+    if ($('cancelEditBtn')) $('cancelEditBtn').classList.remove('hidden');
+    if ($('saveCarBtn')) $('saveCarBtn').textContent = 'حفظ التعديلات';
+    $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'});
+  });
+
+  document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => {
+    if (!requireAdmin() || !confirm('هل أنت متأكد من حذف السيارة وجميع منتجاتها؟')) return;
+    try {
+      const productSnap = await getDocs(collection(db, 'cars', button.dataset.delete, 'products'));
+      await Promise.all(productSnap.docs.map(p => deleteDoc(p.ref)));
+      await deleteDoc(doc(db, 'cars', button.dataset.delete));
+      toast('تم حذف السيارة ومنتجاتها.');
+    } catch (e) { toast('تعذر الحذف: ' + e.message); }
+  });
+}
+async function upload(file, path) {
+  if (!file) return '';
+  if (!file.type.startsWith('image/')) throw new Error('الملف المحدد ليس صورة.');
+  if (file.size > MAX_IMAGE_SIZE) throw new Error('حجم الصورة يجب ألا يتجاوز 8MB.');
+  const storageRef = ref(storage, path);
+  await uploadBytes(storageRef, file);
+  return getDownloadURL(storageRef);
+}
+function requireAdmin() {
+  if (!configured) { toast('إعدادات Firebase غير مكتملة.'); return false; }
+  if (!currentUser || !isAdmin) { toast('هذه الخاصية مخصصة للأدمن.'); return false; }
+  return true;
+}
+function getAuthEmail() {
+  const email = $('authEmail')?.value.trim() || '';
+  if (!email) { toast('أدخل البريد الإلكتروني أولاً.'); $('authEmail')?.focus(); return ''; }
+  return email;
+}
+function getAuthName(required = false) {
+  const name = $('authName')?.value.trim() || '';
+  if (required && !name) { toast('أدخل اسم المستخدم.'); $('authName')?.focus(); return null; }
+  return name;
+}
+function getAuthPassword() {
+  const password = $('authPassword')?.value || '';
+  if (password.length < 6) { toast('أدخل كلمة مرور من 6 أحرف على الأقل.'); $('authPassword')?.focus(); return ''; }
+  return password;
+}
+function authError(e) {
+  return ({
+    'auth/invalid-email':'البريد الإلكتروني غير صحيح.',
+    'auth/weak-password':'كلمة المرور يجب أن تكون 6 أحرف على الأقل.',
+    'auth/email-already-in-use':'هذا البريد مسجل مسبقاً. استخدم تسجيل الدخول.',
+    'auth/user-not-found':'لا يوجد حساب بهذا البريد.',
+    'auth/invalid-credential':'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+    'auth/wrong-password':'كلمة المرور غير صحيحة.',
+    'auth/popup-closed-by-user':'أغلقت نافذة تسجيل الدخول قبل إكمال العملية.',
+    'auth/popup-blocked':'المتصفح منع نافذة Google؛ سنحاول التحويل لتسجيل الدخول.',
+    'auth/unauthorized-domain':`النطاق ${location.hostname} غير مضاف إلى Firebase Authentication > Authorized domains.`,
+    'auth/operation-not-allowed':'فعّل مزود Google أو Email/Password من Firebase Authentication.',
+    'auth/network-request-failed':'تحقق من اتصال الإنترنت.',
+    'auth/too-many-requests':'محاولات كثيرة. انتظر قليلاً ثم حاول.',
+    'auth/invalid-action-code':'رابط تغيير كلمة المرور غير صالح أو منتهي.'
+  })[e.code] || ('حدث خطأ: ' + (e.message || e.code));
+}
+
+if ($('emailLoginBtn')) $('emailLoginBtn').onclick = async () => {
+  if (!configured) { toast('تحقق من إعدادات Firebase أولاً.'); return; }
+  const email = getAuthEmail(), password = getAuthPassword(), name = getAuthName(false);
+  if (!email || !password) return;
+  try {
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    if (name) await updateProfile(credential.user, {displayName:name});
+    toast('تم تسجيل الدخول بنجاح.');
+    hide('authModal');
+  } catch (e) { toast(authError(e)); }
+};
+if ($('emailCreateBtn')) $('emailCreateBtn').onclick = async () => {
+  if (!configured) { toast('تحقق من إعدادات Firebase أولاً.'); return; }
+  const name = getAuthName(true), email = getAuthEmail(), password = getAuthPassword();
+  if (!name || !email || !password) return;
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(credential.user, {displayName:name});
+    toast('تم إنشاء الحساب. يجب منح الحساب صلاحية الأدمن من Firestore قبل فتح لوحة التحكم.');
+    hide('authModal');
+  } catch (e) { toast(authError(e)); }
+};
+if ($('resetPasswordBtn')) $('resetPasswordBtn').onclick = async () => {
+  if (!configured) { toast('تحقق من إعدادات Firebase أولاً.'); return; }
+  const email = getAuthEmail();
+  if (!email) return;
+  try { await sendPasswordResetEmail(auth, email); toast('تم إرسال رابط تغيير كلمة المرور إلى بريدك.'); }
+  catch (e) { toast(authError(e)); }
+};
+if ($('googleLogin')) $('googleLogin').onclick = async () => {
+  if (!configured) { toast('تحقق من إعدادات Firebase أولاً.'); return; }
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({prompt:'select_account'});
+    await signInWithPopup(auth, provider);
+    hide('authModal');
+    toast('تم تسجيل الدخول باستخدام Google.');
+  } catch (e) {
+    if (['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)) {
+      try { await signInWithRedirect(auth, new GoogleAuthProvider()); }
+      catch (redirectError) { toast(authError(redirectError)); }
+    } else toast(authError(e));
+  }
+};
+if ($('logoutBtn')) $('logoutBtn').onclick = () => signOut(auth);
+
+if ($('carImage')) $('carImage').addEventListener('change', () => {
+  const file = $('carImage').files?.[0];
+  const preview = $('carImagePreview');
+  if (!file) { preview.innerHTML = ''; return; }
+  if (!file.type.startsWith('image/') || file.size > MAX_IMAGE_SIZE) {
+    $('carImage').value = '';
+    toast('اختر صورة صالحة لا يتجاوز حجمها 8MB.');
+    return;
+  }
+  preview.innerHTML = `<span>تم اختيار الصورة: ${esc(file.name)}</span>`;
+});
+if ($('addProductBtn')) $('addProductBtn').onclick = () => addProductEditor();
+if ($('cancelEditBtn')) $('cancelEditBtn').onclick = resetCarEditor;
+if ($('carForm')) $('carForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!requireAdmin()) return;
+  const cards = [...document.querySelectorAll('.product-editor-card')];
+  if (cards.length > MAX_PRODUCTS) { toast('الحد الأعلى 15 منتجاً لكل سيارة.'); return; }
+  for (const card of cards) {
+    if (!card.querySelector('.pe-name').value.trim()) {
+      toast('أدخل اسم كل منتج أو احذف بطاقة المنتج الفارغة.');
+      card.querySelector('.pe-name').focus();
+      return;
+    }
+  }
+  const saveButton = $('saveCarBtn');
+  saveButton.disabled = true;
+  saveButton.textContent = 'جارٍ الحفظ والرفع...';
+  try {
+    let carId = $('carId').value;
+    const carData = {
+      name:$('carName').value.trim(),
+      description:$('carDescription').value.trim(),
+      updatedAt:serverTimestamp()
+    };
+    const coverFile = $('carImage').files?.[0];
+    if (coverFile) carData.image = await upload(coverFile, `cars/${carId || crypto.randomUUID()}/cover-${Date.now()}`);
+    let carRef;
+    if (carId) {
+      carRef = doc(db, 'cars', carId);
+      await updateDoc(carRef, carData);
+    } else {
+      carData.createdAt = serverTimestamp();
+      carRef = await addDoc(collection(db, 'cars'), carData);
+      carId = carRef.id;
+    }
+
+    const retainedIds = [];
+    for (let index = 0; index < cards.length; index++) {
+      const card = cards[index];
+      const productId = card.dataset.productId;
+      const productData = {
+        name:card.querySelector('.pe-name').value.trim(),
+        description:card.querySelector('.pe-description').value.trim(),
+        imageTitle:card.querySelector('.pe-image-title').value.trim(),
+        updatedAt:serverTimestamp()
+      };
+      const imageFile = card.querySelector('.pe-image').files?.[0];
+      if (imageFile) productData.image = await upload(imageFile, `cars/${carId}/products/${crypto.randomUUID()}-${imageFile.name}`);
+      else if (card.dataset.existingImage) productData.image = card.dataset.existingImage;
+      productData.images = productData.image ? [productData.image] : [];
+
+      if (productId) {
+        await updateDoc(doc(db, 'cars', carId, 'products', productId), productData);
+        retainedIds.push(productId);
+      } else {
+        const newProduct = await addDoc(collection(db, 'cars', carId, 'products'), {...productData, createdAt:serverTimestamp()});
+        retainedIds.push(newProduct.id);
+      }
+    }
+
+    const existingSnap = await getDocs(collection(db, 'cars', carId, 'products'));
+    const removed = existingSnap.docs.filter(d => !retainedIds.includes(d.id));
+    await Promise.all(removed.map(d => deleteDoc(d.ref)));
+
+    resetCarEditor();
+    toast('تم حفظ السيارة والمنتجات بنجاح.');
+  } catch (error) {
+    console.error(error);
+    toast('تعذر الحفظ: ' + error.message);
+  } finally {
+    saveButton.disabled = false;
+    if ($('carId').value) saveButton.textContent = 'حفظ التعديلات';
+    else saveButton.textContent = 'حفظ السيارة والمنتجات';
+  }
+};
+
+if ($('hoursForm')) $('hoursForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!requireAdmin()) return;
+  try {
+    settings.hours = $('hoursText').value.split('\n').map(x => x.trim()).filter(Boolean);
+    await setDoc(doc(db,'settings','public'), {hours:settings.hours}, {merge:true});
+    renderHours();
+    toast('تم حفظ أوقات الدوام.');
+  } catch (e) { toast(e.message); }
+};
+if ($('contactForm')) $('contactForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!requireAdmin()) return;
+  try {
+    settings = {...settings, phone:$('phoneInput').value.trim(), instagram:$('instagramInput').value.trim(), facebook:$('facebookInput').value.trim(), maps:$('mapsInput').value.trim()};
+    await setDoc(doc(db,'settings','public'), {phone:settings.phone,instagram:settings.instagram,facebook:settings.facebook,maps:settings.maps}, {merge:true});
+    setContactLinks();
+    toast('تم حفظ بيانات التواصل.');
+  } catch (e) { toast(e.message); }
+};
+
+function activateAdminTab(tabId) {
+  document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== tabId));
+  document.querySelectorAll('[data-admin-tab]').forEach(button => button.classList.toggle('active', button.dataset.adminTab === tabId));
+  const labels = {
+    carsTab:['السيارات والمنتجات','أضف سيارة جديدة أو عدّل المنتجات والصور.'],
+    hoursTab:['أوقات الدوام','حدّث ساعات استقبال العملاء.'],
+    contactTab:['بيانات التواصل','حدّث قنوات التواصل الخاصة بالمتجر.']
+  };
+  if (labels[tabId]) {
+    if ($('adminPanelTitle')) $('adminPanelTitle').textContent = labels[tabId][0];
+    if ($('adminPanelSubtitle')) $('adminPanelSubtitle').textContent = labels[tabId][1];
+  }
+}
+document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
+
+function loadSettings() {
+  return onSnapshot(doc(db,'settings','public'), snapshot => {
+    settings = {...defaults, ...(snapshot.exists() ? snapshot.data() : {})};
+    renderHours();
+    setContactLinks();
+    if ($('hoursText')) $('hoursText').value = (settings.hours || []).join('\n');
+    if ($('phoneInput')) $('phoneInput').value = settings.phone || '';
+    if ($('instagramInput')) $('instagramInput').value = settings.instagram || '';
+    if ($('facebookInput')) $('facebookInput').value = settings.facebook || '';
+    if ($('mapsInput')) $('mapsInput').value = settings.maps || '';
+  }, error => console.error('Settings listener:', error));
+}
+function loadCars() {
+  return onSnapshot(query(collection(db,'cars'),orderBy('createdAt','desc')), async snapshot => {
+    carsCache = await Promise.all(snapshot.docs.map(async d => {
+      const data = {id:d.id, ...d.data()};
+      try {
+        const productSnap = await getDocs(collection(db,'cars',d.id,'products'));
+        data.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
+      } catch (e) { data.products = []; }
+      return data;
+    }));
+    renderCars();
+    if (isAdmin) renderAdminCars();
+  }, error => {
+    console.error(error);
+    if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من إعدادات Firebase وقواعد الأمان.</div>';
+  });
+}
+
+if ($('productsEditor')) addProductEditor();
+
+if (configured) {
+  const app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getFirestore(app);
+  storage = getStorage(app);
+  getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
+  loadSettings();
+  loadCars();
+  onAuthStateChanged(auth, async user => {
+    currentUser = user;
+    isAdmin = false;
+    if (user) {
+      try {
+        const adminSnap = await getDoc(doc(db,'admins',user.uid));
+        isAdmin = adminSnap.exists() && ['admin','Admin'].includes(adminSnap.data()?.role);
+      } catch (e) { console.error('Admin check failed:', e); }
+    }
+    if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);
+    if ($('logoutBtn')) $('logoutBtn').classList.toggle('hidden', !user);
+    if ($('userGreeting')) {
+      const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
+      $('userGreeting').textContent = user ? `مرحباً، ${display}` : '';
+      $('userGreeting').classList.toggle('hidden', !user);
+    }
+    if (isAdmin) {
+      hide('authModal');
+      if (isAdminRoute && $('adminShell')) {
+        $('adminShell').classList.remove('admin-locked');
+        $('adminShell').classList.add('admin-authorized');
+      }
+      renderAdminCars();
+      if (isAdminRoute) toast('مرحباً بك في لوحة إدارة Max RPM.');
+    } else if (isAdminRoute) {
+      if ($('adminShell')) {
+        $('adminShell').classList.remove('admin-authorized');
+        $('adminShell').classList.add('admin-locked');
+      }
+      show('authModal');
+      if (user) toast('هذا الحساب لا يملك صلاحية الأدمن.');
+    }
+  });
+} else {
+  if ($('hoursList')) $('hoursList').innerHTML = '<div class="loading-card">أضف إعدادات Firebase لتفعيل أوقات الدوام المباشرة.</div>';
+  if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">الموقع جاهز للتوصيل بقاعدة بيانات Firebase. راجع ملف README.</div>';
+  renderHours();
+  setContactLinks();
+  if ($('loginOpen')) $('loginOpen').onclick = () => { show('authModal'); toast('أكمل إعداد Firebase لتفعيل تسجيل الدخول.'); };
+  if (isAdminRoute) show('authModal');
+}
