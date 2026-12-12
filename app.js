@@ -579,6 +579,29 @@ function activateAdminTab(tabId) {
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
 if ($('manageAddCarBtn')) $('manageAddCarBtn').onclick = () => { resetCarEditor(); activateAdminTab('carsTab'); $('carName')?.focus(); $('carForm')?.scrollIntoView({behavior:'smooth', block:'start'}); };
 
+// ---- Login gate (public site only): "Cars" and "Contact" need a signed-in user ----
+let authResolved = false, resolveAuth = () => {}, gateBypass = false, carsUnsub = null;
+const authReady = new Promise(resolve => { resolveAuth = resolve; });
+const GATED_SELECTOR = 'a[href="cars.html"], a[href^="accessories.html"], a[href="#contact"], a[href="index.html#contact"], #contactToggle, #whatsappAction, .contact-item';
+if (!isAdminRoute) {
+  document.addEventListener('click', async event => {
+    if (gateBypass) return;
+    const el = event.target.closest?.(GATED_SELECTOR);
+    if (!el) return;
+    if (authResolved && currentUser) return;        // signed in: proceed normally
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!authResolved) await authReady;              // wait until Firebase tells us the session state
+    if (currentUser) {
+      if (el.tagName === 'A') location.href = el.href;
+      else { gateBypass = true; el.click(); gateBypass = false; }
+      return;
+    }
+    toast('سجّل الدخول أو أنشئ حساباً جديداً أولاً للمتابعة.');
+    show('authModal');
+  }, true);
+}
+
 function loadSettings() {
   let receivedFirstSnapshot = false;
   const timeout = setTimeout(() => {
@@ -681,7 +704,7 @@ async function startFirebase() {
     storage.maxUploadRetryTime = 30000;
     storage.maxOperationRetryTime = 30000;
     getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
-    loadSettings(); loadCars();
+    loadSettings();
     onAuthStateChanged(auth, async user => {
       currentUser = user; isAdmin = false;
       if (user && isAdminRoute) {
@@ -690,6 +713,15 @@ async function startFirebase() {
           const adminSnap = await getDoc(doc(db,'admins',user.uid));
           isAdmin = adminSnap.exists();
         } catch (e) { console.error('Admin check failed:', e); toast('تعذر التحقق من صلاحيات الحساب: ' + (e.code || e.message)); }
+      }
+      authResolved = true; resolveAuth();
+      // Cars (and products) are readable only by signed-in users; admin page needs an admin.
+      if (carsUnsub) { carsUnsub(); carsUnsub = null; }
+      carsCache = [];
+      if (user && (!isAdminRoute || isAdmin)) carsUnsub = loadCars();
+      if (!isAdminRoute && !user) {
+        if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">يجب تسجيل الدخول أو إنشاء حساب لعرض السيارات.</div>';
+        if (document.body.classList.contains('cars-page')) show('authModal');
       }
       if ($('loginOpen')) $('loginOpen').classList.toggle('hidden', !!user);
       const display = user ? (user.displayName || user.email?.split('@')[0] || 'مستخدم') : '';
@@ -715,6 +747,7 @@ async function startFirebase() {
     });
   } catch (error) {
     console.error('Firebase SDK could not be loaded:', error);
+    authResolved = true; resolveAuth();
     const reason = error?.message || 'تعذر تحميل مكتبات Firebase';
     if ($('hoursList')) $('hoursList').innerHTML = `<div class="loading-card">تعذر الاتصال بخدمات Firebase. تحقق من الإنترنت أو حجب gstatic.com. (${esc(reason)})</div>`;
     if ($('carsGrid')) $('carsGrid').innerHTML = `<div class="empty-state">تعذر تحميل السيارات بسبب عدم الاتصال بخدمات Firebase. (${esc(reason)})</div>`;

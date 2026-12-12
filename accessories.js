@@ -1,4 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, doc, getDoc, collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 const root = document.getElementById('accessoriesContent');
@@ -11,6 +12,8 @@ else {
   try {
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
+    const user = await new Promise(resolve => { const stop = onAuthStateChanged(getAuth(app), u => { stop(); resolve(u); }); });
+    if (!user) { location.replace('cars.html'); throw new Error('يجب تسجيل الدخول أولاً.'); }
     const carSnap = await getDoc(doc(db, 'cars', carId));
     if (!carSnap.exists()) throw new Error('السيارة غير موجودة أو تم حذفها.');
     const car = carSnap.data();
