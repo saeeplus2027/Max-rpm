@@ -1,6 +1,6 @@
 // Load Firebase dynamically so a temporary CDN/network failure cannot stop
 // the admin navigation and other local UI controls from responding.
-let initializeApp, getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
+let initializeApp, getAuth, initializeAuth, indexedDBLocalPersistence, onAuthStateChanged, createUserWithEmailAndPassword,
     signInWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup,
     signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut,
     getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc,
@@ -18,7 +18,7 @@ const defaults = {
   phone:'', instagram:'', facebook:'', maps:''
 };
 settings = {...defaults};
-const isAdminRoute = /(?:^|\/)admin\.html$/i.test(location.pathname);
+const isAdminRoute = document.body.classList.contains('admin-page') || /(?:^|\/)admin\.html$/i.test(location.pathname);
 if (isAdminRoute && $('adminShell')) $('adminShell').classList.add('admin-locked');
 
 function toast(message) {
@@ -615,7 +615,7 @@ async function startFirebase() {
       import('https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js')
     ]);
     ({initializeApp} = appMod);
-    ({getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut} = authMod);
+    ({getAuth,initializeAuth,indexedDBLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut} = authMod);
     ({getFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} = firestoreMod);
     ({getStorage,ref,uploadBytes,getDownloadURL,deleteObject} = storageMod);
     // Keep customer and administrator authentication sessions completely separate.
@@ -625,7 +625,12 @@ async function startFirebase() {
     const app = isAdminRoute
       ? initializeApp(firebaseConfig, 'MAXRPM_ADMIN_AUTH')
       : initializeApp(firebaseConfig);
-    auth = getAuth(app); db = getFirestore(app); storage = getStorage(app);
+    // Separate Firebase app + separate Auth persistence namespace for admin.
+    // The public site always uses the default Firebase app and its own session.
+    auth = isAdminRoute
+      ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+      : getAuth(app);
+    db = getFirestore(app); storage = getStorage(app);
     getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
     loadSettings(); loadCars();
     onAuthStateChanged(auth, async user => {
