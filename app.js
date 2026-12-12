@@ -297,7 +297,7 @@ if ($('emailCreateBtn')) $('emailCreateBtn').onclick = async () => {
   try {
     const credential = await createUserWithEmailAndPassword(auth, email, password);
     await updateProfile(credential.user, {displayName:name});
-    toast('تم إنشاء الحساب. يجب منح الحساب صلاحية الأدمن من Firestore قبل فتح لوحة التحكم.');
+    toast('تم إنشاء حساب الإدارة المنفصل. أضف UID هذا الحساب إلى مجموعة admins في Firestore لمنحه الصلاحية.');
     hide('authModal');
   } catch (e) { toast(authError(e)); }
 };
@@ -546,7 +546,13 @@ async function startFirebase() {
     ({getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,sendPasswordResetEmail,signOut} = authMod);
     ({getFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} = firestoreMod);
     ({getStorage,ref,uploadBytes,getDownloadURL,deleteObject} = storageMod);
-    const app = initializeApp(firebaseConfig);
+    // Keep customer and administrator authentication sessions completely separate.
+    // Firebase stores auth state per app name, so signing in on one app does not
+    // sign the user into the other app. Firestore/Storage on admin.html use the
+    // admin app instance and therefore send the administrator's own auth token.
+    const app = isAdminRoute
+      ? initializeApp(firebaseConfig, 'MAXRPM_ADMIN_AUTH')
+      : initializeApp(firebaseConfig);
     auth = getAuth(app); db = getFirestore(app); storage = getStorage(app);
     getRedirectResult(auth).then(result => { if (result?.user) toast('تم تسجيل الدخول باستخدام Google.'); }).catch(e => toast(authError(e)));
     loadSettings(); loadCars();

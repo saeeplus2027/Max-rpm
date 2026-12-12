@@ -120,7 +120,7 @@
     <button class="close" data-close="authModal">×</button>
     <div class="modal-logo"><img src="assets/maxrpm-logo.jpg" alt="Max RPM"></div>
     <h2>تسجيل دخول الأدمن</h2>
-    <p>سجّل الدخول بحساب يمتلك صلاحية الإدارة.</p>
+    <p>هذا تسجيل دخول مستقل عن حسابات زوار الموقع. استخدم حساب الإدارة المخصص فقط.</p>
     <form id="authForm" novalidate>
       <label for="authName">اسم المستخدم</label><input id="authName" type="text" autocomplete="nickname" maxlength="40" placeholder="اسمك الظاهر">
       <label for="authEmail">البريد الإلكتروني</label><input id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com">
@@ -133,7 +133,7 @@
     </form>
     <div class="or"><span>أو</span></div>
     <button id="googleLogin" class="google-btn"><strong>G</strong> المتابعة باستخدام Google</button>
-    <small class="hint">ملاحظة: إنشاء حساب جديد لا يمنحه صلاحية الأدمن تلقائياً. يجب إضافة UID الحساب إلى مجموعة admins في Firestore.</small>
+    <small class="hint">حسابات لوحة الإدارة منفصلة عن حسابات الموقع. إنشاء حساب هنا لا يمنحه صلاحية الإدارة تلقائياً؛ يجب إضافة UID حساب الإدارة إلى مجموعة admins في Firestore.</small>
   </div>
 </div>
 
