@@ -422,12 +422,11 @@ if ($('hoursForm')) $('hoursForm').onsubmit = async event => {
   event.preventDefault();
   if (!requireAdmin()) return;
   try {
-    const nextHours = $('hoursText').value.split('\n').map(x => x.trim()).filter(Boolean);
-    await setDoc(doc(db,'settings','public'), {hours:nextHours}, {merge:true});
-    settings.hours = nextHours;
+    settings.hours = $('hoursText').value.split('\n').map(x => x.trim()).filter(Boolean);
+    await setDoc(doc(db,'settings','public'), {hours:settings.hours}, {merge:true});
     renderHours();
-    toast('تم حفظ أوقات الدوام في قاعدة البيانات بنجاح.');
-  } catch (e) { console.error('Saving hours failed:', e); toast('لم يتم حفظ أوقات الدوام: ' + (e.code || e.message)); }
+    toast('تم حفظ أوقات الدوام.');
+  } catch (e) { toast(e.message); }
 };
 if ($('contactForm')) $('contactForm').onsubmit = async event => {
   event.preventDefault();
@@ -455,24 +454,8 @@ function activateAdminTab(tabId) {
 }
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.onclick = () => activateAdminTab(button.dataset.adminTab));
 
-let settingsUnsubscribe = null;
-let settingsLoadTimer = null;
-function showSettingsError(message) {
-  const box = $('hoursList');
-  if (!box) return;
-  box.innerHTML = `<div class="loading-card settings-error"><strong>تعذّر تحميل أوقات الدوام.</strong><br><span>${esc(message)}</span><br><button type="button" id="retrySettingsBtn" class="btn btn-red" style="margin-top:12px">إعادة المحاولة</button></div>`;
-  $('retrySettingsBtn')?.addEventListener('click', () => loadSettings());
-}
 function loadSettings() {
-  if (settingsUnsubscribe) { settingsUnsubscribe(); settingsUnsubscribe = null; }
-  if (settingsLoadTimer) clearTimeout(settingsLoadTimer);
-  if ($('hoursList')) $('hoursList').innerHTML = '<div class="loading-card">يتم تحميل أوقات الدوام...</div>';
-  // لا نترك عبارة التحميل معلّقة إلى الأبد إذا تعذّر اتصال المتصفح بـ Firebase.
-  settingsLoadTimer = setTimeout(() => {
-    showSettingsError('لم يصل رد من قاعدة البيانات خلال 12 ثانية. افحص الاتصال وإعدادات Firebase ثم أعد المحاولة.');
-  }, 12000);
-  settingsUnsubscribe = onSnapshot(doc(db,'settings','public'), snapshot => {
-    if (settingsLoadTimer) { clearTimeout(settingsLoadTimer); settingsLoadTimer = null; }
+  return onSnapshot(doc(db,'settings','public'), snapshot => {
     settings = {...defaults, ...(snapshot.exists() ? snapshot.data() : {})};
     renderHours();
     setContactLinks();
@@ -481,31 +464,44 @@ function loadSettings() {
     if ($('instagramInput')) $('instagramInput').value = settings.instagram || '';
     if ($('facebookInput')) $('facebookInput').value = settings.facebook || '';
     if ($('mapsInput')) $('mapsInput').value = settings.maps || '';
-  }, error => {
-    if (settingsLoadTimer) { clearTimeout(settingsLoadTimer); settingsLoadTimer = null; }
-    console.error('Settings listener:', error);
-    const reason = error.code === 'permission-denied'
-      ? 'رفضت قواعد Firestore قراءة الإعدادات. تأكد أن القراءة العامة مسموحة في settings.'
-      : `خطأ Firebase (${error.code || 'غير معروف'}): ${error.message || 'تعذّر الاتصال'}`;
-    showSettingsError(reason);
-  });
+  }, error => console.error('Settings listener:', error));
 }
 function loadCars() {
-  return onSnapshot(collection(db,'cars'), async snapshot => {
-    carsCache = await Promise.all(snapshot.docs.map(async d => {
-      const data = {id:d.id, ...d.data()};
-      try {
-        const productSnap = await getDocs(collection(db,'cars',d.id,'products'));
-        data.products = productSnap.docs.map(p => ({id:p.id, ...p.data()}));
-      } catch (e) { data.products = []; }
-      return data;
-    }));
-    carsCache.sort((a,b) => { const av = a.createdAt?.toMillis?.() || 0; const bv = b.createdAt?.toMillis?.() || 0; return bv - av; });
-    renderCars();
-    if (isAdmin) renderAdminCars();
+  const grid = $('carsGrid');
+  if (grid) grid.innerHTML = '<div class="loading-card">يتم تحميل السيارات...</div>';
+
+  // لا نستخدم orderBy هنا: Firestore لا يعيد المستندات التي لا تحتوي
+  // على createdAt عند استخدام orderBy، وهذا كان يخفي سيارات موجودة مسبقاً.
+  return onSnapshot(collection(db, 'cars'), async snapshot => {
+    try {
+      const cars = await Promise.all(snapshot.docs.map(async d => {
+        const data = { id: d.id, ...d.data() };
+        try {
+          const productSnap = await getDocs(collection(db, 'cars', d.id, 'products'));
+          data.products = productSnap.docs.map(p => ({ id: p.id, ...p.data() }));
+        } catch (productError) {
+          console.warn('تعذر تحميل منتجات السيارة:', d.id, productError);
+          data.products = [];
+        }
+        return data;
+      }));
+
+      // ترتيب السيارات محلياً، مع وضع السجلات القديمة التي لا تملك createdAt في النهاية.
+      cars.sort((a, b) => {
+        const toMillis = value => value?.toMillis?.() ?? (value ? new Date(value).getTime() : 0);
+        return toMillis(b.createdAt) - toMillis(a.createdAt);
+      });
+
+      carsCache = cars;
+      renderCars(); // يعرض رسالة "لا توجد سيارات" إذا كانت المجموعة فارغة.
+      if (isAdmin) renderAdminCars();
+    } catch (error) {
+      console.error('Cars rendering error:', error);
+      if (grid) grid.innerHTML = '<div class="empty-state">تعذر عرض السيارات. حدّث الصفحة وحاول مرة أخرى.</div>';
+    }
   }, error => {
-    console.error(error);
-    if ($('carsGrid')) $('carsGrid').innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من إعدادات Firebase وقواعد الأمان.</div>';
+    console.error('Cars listener error:', error);
+    if (grid) grid.innerHTML = '<div class="empty-state">تعذر تحميل السيارات. تحقق من اتصال Firebase وقواعد قراءة مجموعة cars.</div>';
   });
 }
 
